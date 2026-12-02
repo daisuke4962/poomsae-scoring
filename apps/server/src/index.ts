@@ -1,4 +1,5 @@
-// The host PC's server. Serves the judges' scoring page over the venue's router, keeps the judges,
+// The host PC's server. Serves the judges' scoring page over the venue's router (and, online, through
+// a Cloudflare quick tunnel to judges anywhere), keeps the judges,
 // the panel, the categories and the performance in hand, adds up the scores once the whole panel has
 // sent, and ranks each category.
 //
@@ -15,15 +16,16 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { detectPrimaryIPv4, isLoopback, lanCandidates } from './net.ts';
 import { Store, type Line, type SavedSeat } from './store.ts';
+import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
 import { rankingCsv, resultsCsv, type CsvLang } from './csv.ts';
 import {
   PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
   droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
-  showPoints, slotsFor,
+  showPoints, slotsFor, videoOf,
   type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
   type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
   type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
-  type Sheet, type Showing, type SlotDetail,
+  type Sheet, type Showing, type SlotDetail, type TunnelInfo,
 } from '@poomsae-scoring/shared';
 
 const PORT = Number(process.env.PORT || 8788);
@@ -33,6 +35,8 @@ const ROOT = join(HERE, '..', '..', '..');
 const WEB_DIST = process.env.PS_WEB_DIST || join(ROOT, 'apps', 'web', 'dist');
 const DATA_DIR = process.env.PS_DATA_DIR || join(ROOT, 'data');
 const APP_VERSION = process.env.PS_APP_VERSION || readVersion() || 'dev';
+// The online link's program. The installer carries it; run from source, it is expected in apps/desktop/vendor.
+const CLOUDFLARED = process.env.PS_CLOUDFLARED || join(ROOT, 'apps', 'desktop', 'vendor', 'cloudflared.exe');
 function readVersion(): string | null {
   try { return JSON.parse(readFileSync(join(ROOT, 'apps', 'desktop', 'package.json'), 'utf8')).version ?? null; } catch { return null; }
 }
@@ -54,6 +58,7 @@ interface Judge {
   affiliation: string;
   status: JudgeStatus;
   ws: WebSocket | null;
+  remote: boolean;                             // on its latest connection, came in through the online link
 }
 const judges = new Map<string, Judge>();
 const judgeByKey = new Map<string, string>();   // key hash -> judge id
@@ -116,7 +121,34 @@ async function joinAddresses(): Promise<JoinAddress[]> {
 }
 
 const judgeInfo = (j: Judge): JudgeInfo =>
-  ({ id: j.id, name: j.name, affiliation: j.affiliation, status: j.status, connected: !!j.ws });
+  ({ id: j.id, name: j.name, affiliation: j.affiliation, status: j.status, connected: !!j.ws, remote: j.remote });
+
+// ---------- online link ----------
+
+// Off at every start: the address is new each time, so the host turns it on and sends the new link.
+let online = false;
+let tunnelQr: { url: string; qr: string } | null = null;
+async function tunnelInfo(): Promise<TunnelInfo> {
+  const s = tunnel.status;
+  const url = s.url ? `${s.url}/judge/?s=${SESSION}` : null;
+  if (url && tunnelQr?.url !== url) tunnelQr = { url, qr: await QRCode.toDataURL(url, { margin: 1, width: 640 }) };
+  return { state: s.state, url, qr: url && tunnelQr ? tunnelQr.qr : null, error: s.error };
+}
+const tunnel = new Tunnel(CLOUDFLARED, PORT, (s: TunnelStatus) => {
+  console.log(`online link: ${s.state}${s.url ? ' ' + s.url : ''}${s.error ? ' (' + s.error + ')' : ''}`);
+  void pushAll();
+});
+/** Turning online on again after a failure is how the host says "try again". */
+function setOnline(on: boolean) {
+  online = on;
+  if (on) { if (tunnel.status.state === 'error') tunnel.stop(); tunnel.start(); } else tunnel.stop();
+}
+// The tunnel is a separate program: it must never outlive this one. The desktop shell calls this on
+// quit, and the exit handler covers a server run from the terminal.
+const shutdown = () => tunnel.stop();
+(globalThis as { __psShutdown?: () => void }).__psShutdown = shutdown;
+process.on('exit', shutdown);
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { shutdown(); process.exit(0); });
 
 const started = (c: Category) =>
   current?.p.categoryId === c.id || [...done.keys()].some(k => k.startsWith(`${c.id}/`));
@@ -157,6 +189,8 @@ async function hostView(): Promise<HostView> {
     appVersion: APP_VERSION,
     session: SESSION,
     addresses: await joinAddresses(),
+    online,
+    tunnel: await tunnelInfo(),
     judges: [...judges.values()].map(judgeInfo),
     panel: { size: panel.size, seats: seatsFor(panel.size).map((seat, i) => ({ seat, judgeId: panel.judgeIds[i] ?? null })) },
     settings,
@@ -183,9 +217,11 @@ function judgeView(j: Judge): JudgeView {
   return {
     me: { id: j.id, name: j.name, affiliation: j.affiliation, status: j.status },
     seat: seatNow ?? panelSeat,
-    performance: current && seatNow ? { ...current.p, phase: current.phase } : null,
+    performance: current && seatNow
+      ? { ...current.p, phase: current.phase, playback: settings.playback, startedAt: current.startedAt } : null,
     ready: !!(current && seatNow && current.ready.has(seatNow)),
     sent: sent ? sent.sheet : null,
+    serverNow: Date.now(),
   };
 }
 
@@ -306,6 +342,7 @@ function settingsFrom(v: Partial<Settings> | undefined): Settings {
   if (v.threeJudge === 'mean' || v.threeJudge === 'trimmed') next.threeJudge = v.threeJudge;
   if (v.combine === 'average' || v.combine === 'sum') next.combine = v.combine;
   if (Number.isFinite(v.timeLimit)) next.timeLimit = Math.min(600, Math.max(10, Math.round(Number(v.timeLimit))));
+  if (v.playback === 'host' || v.playback === 'self') next.playback = v.playback;
   return next;
 }
 
@@ -316,6 +353,23 @@ const recorderFrom = (r: RecorderDeductions | undefined): RecorderDeductions =>
 
 const sheetFrom = (v: Sheet | undefined): Sheet | null =>
   v && isValidSheet(v) ? { accuracy: v.accuracy, presentation: [...v.presentation] as Sheet['presentation'] } : null;
+
+/**
+ * Editing a category gives its athletes new ids. Their videos follow them, matched by name and
+ * affiliation (an athlete removed in the edit loses theirs; re-performances are cleared by the edit anyway).
+ */
+function carryVideos(c: Category, next: { id: string; name: string; affiliation: string }[]): Record<string, string> {
+  if (!c.videos) return {};
+  const idOf = new Map(next.map(a => [`${a.name}\u0000${a.affiliation}`, a.id]));
+  const out: Record<string, string> = {};
+  for (const [key, link] of Object.entries(c.videos)) {
+    const [oldId, rest] = key.split(':');
+    const was = c.athletes.find(a => a.id === oldId);
+    const id = was && idOf.get(`${was.name}\u0000${was.affiliation}`);
+    if (id && rest !== 'r') out[`${id}:${rest}`] = link;
+  }
+  return out;
+}
 
 // ---------- the record ----------
 
@@ -340,7 +394,7 @@ function replay(lines: Line[]) {
       case 'judge': {
         const j = judges.get(e.id);
         if (j) Object.assign(j, { name: e.name, affiliation: e.affiliation, status: e.status });
-        else judges.set(e.id, { id: e.id, keyHash: e.keyHash, name: e.name, affiliation: e.affiliation, status: e.status, ws: null });
+        else judges.set(e.id, { id: e.id, keyHash: e.keyHash, name: e.name, affiliation: e.affiliation, status: e.status, ws: null, remote: false });
         judgeByKey.set(e.keyHash, e.id);
         break;
       }
@@ -419,7 +473,14 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, protocol: PROTOCOL_VE
 
 // The judges' page is for any phone on the router; the host and results pages and the record only for
 // this PC. This check runs before the static files, which would otherwise hand out host/index.html as is.
+// The online link arrives from cloudflared on this PC, so it looks local: it is told apart by
+// Cloudflare's headers, and only the judges' page may be reached through it.
+const REMOTE_OK = /^\/(judge(\/.*)?|assets\/.*|api\/health|favicon\.ico)$/;
 app.use((req, res, next) => {
+  if (viaTunnel(req.headers)) {
+    if (REMOTE_OK.test(req.path)) next(); else res.status(404).end();
+    return;
+  }
   const hostOnly = req.path === '/' || req.path === '/index.html' || /^\/(host|display|export)(\/|$)/.test(req.path);
   if (hostOnly && !isLoopback(req.socket.remoteAddress)) { res.status(404).end(); return; }
   next();
@@ -456,7 +517,8 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', (ws, req) => {
   let role: 'host' | 'display' | 'judge' | null = null;
   let me: Judge | null = null;
-  const local = isLoopback(req.socket.remoteAddress);
+  const remote = viaTunnel(req.headers);
+  const local = isLoopback(req.socket.remoteAddress) && !remote;
 
   ws.on('message', raw => {
     let msg: ClientMessage;
@@ -487,7 +549,7 @@ wss.on('connection', (ws, req) => {
       let j = known ? judges.get(known) : undefined;
       if (!j) {
         if (!name) return fail('name');
-        j = { id: newId(), keyHash, name, affiliation: clean(msg.affiliation, 40), status: 'pending', ws: null };
+        j = { id: newId(), keyHash, name, affiliation: clean(msg.affiliation, 40), status: 'pending', ws: null, remote };
         judges.set(j.id, j);
         judgeByKey.set(keyHash, j.id);
         saveJudge(j);
@@ -498,7 +560,7 @@ wss.on('connection', (ws, req) => {
       }
       // The same phone on a new connection: the old one is finished.
       if (j.ws && j.ws !== ws) { const old = j.ws; j.ws = null; try { old.close(); } catch { /* gone */ } }
-      j.ws = ws; me = j; role = 'judge';
+      j.ws = ws; j.remote = remote; me = j; role = 'judge';
       return true;
     }
 
@@ -580,6 +642,7 @@ wss.on('connection', (ws, req) => {
         const c = categories.find(x => x.id === msg.id);
         // Once a performance is called, the athletes and poomsae must stay as they were.
         if (!c || started(c)) return false;
+        c.videos = carryVideos(c, input.athletes);
         Object.assign(c, input, { reruns: [] });
         saveCategory(c);
         return true;
@@ -635,6 +698,28 @@ wss.on('connection', (ws, req) => {
         return true;
       }
 
+      case 'setVideos': {
+        const c = categories.find(x => x.id === msg.categoryId);
+        if (!c || !msg.videos || typeof msg.videos !== 'object') return false;
+        const keys = new Set(slotsFor(c).map(s => s.key));
+        const videos = { ...(c.videos ?? {}) };
+        for (const [k, v] of Object.entries(msg.videos)) {
+          if (!keys.has(k)) continue;
+          const link = clean(v, 300);
+          if (link && videoOf(link)) videos[k] = link; else delete videos[k];
+        }
+        c.videos = videos;
+        saveCategory(c);
+        // An athlete already called but not yet started gets the new video too.
+        if (current && current.p.categoryId === c.id && current.phase === 'ready') current.p.video = videoOf(videos[current.p.slot]);
+        return true;
+      }
+      case 'setOnline': {
+        setOnline(!!msg.on);
+        console.log(`online ${online ? 'on' : 'off'}`);
+        return true;
+      }
+
       case 'call': {
         if (current && current.phase !== 'done') return false;
         const c = categories.find(x => x.id === msg.categoryId);
@@ -647,6 +732,7 @@ wss.on('connection', (ws, req) => {
           p: {
             id: newId(), categoryId: c.id, category: c.name, slot: slot.key, index: slot.index, poomsaeCount: c.poomsae.length,
             athlete: athlete.name, affiliation: athlete.affiliation, poomsae: slot.poomsae,
+            video: videoOf(c.videos?.[slot.key]),
           },
           phase: 'ready',
           seats,

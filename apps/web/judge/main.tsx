@@ -1,6 +1,7 @@
 // The judge's phone. Joins with a name, waits for the host's approval, and scores when its seat is
 // on the panel: accuracy deductions during the performance, the three presentation items after it,
 // then a check screen, then Send. Nothing is final until Send, and every press can be taken back.
+// Online, the performance's video plays above the scoring (VideoPane).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -12,6 +13,8 @@ import { useLang, fmt, errorText, type Dict } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
 import { deviceKey } from '../src/deviceKey';
 import { tenths, partLabel } from '../src/format';
+import { VideoPane, type VideoStatus } from '../src/VideoPane';
+import { keepScreenOn } from '../src/wakeLock';
 import '../src/styles.css';
 
 const SESSION = new URLSearchParams(location.search).get('s') ?? '';
@@ -46,6 +49,8 @@ function App() {
   const [unsent, setUnsent] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(loadDraft);
+  const [skew, setSkew] = useState(0);
+  const [videoStatus, setVideoStatus] = useState<VideoStatus>('ready');
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
@@ -61,7 +66,7 @@ function App() {
     sock.onStatus = setConnected;
     sock.onPending = setUnsent;
     const off = sock.on(msg => {
-      if (msg.type === 'judge') { setView(msg.view); setError(null); }
+      if (msg.type === 'judge') { setView(msg.view); setSkew(msg.view.serverNow - Date.now()); setError(null); }
       if (msg.type === 'error') setError(errorText(tRef.current, msg.code));
     });
     sock.start();
@@ -92,6 +97,7 @@ function App() {
     setProfile({ name, affiliation: profile.affiliation.trim() });
     setError(null);
     setJoined(true);
+    keepScreenOn();
   }
 
   const bar = (
@@ -134,7 +140,7 @@ function App() {
       return (
         <>
           <p className="big-note">{view.seat ? fmt(t.onPanel, { seat: view.seat }) : t.offPanel}</p>
-          <p className="msg info">{t.lockHint}</p>
+          {location.protocol === 'http:' && <p className="msg info">{t.lockHint}</p>}
         </>
       );
     }
@@ -151,7 +157,8 @@ function App() {
           {head}
           {view.ready
             ? <p className="big-note">{t.readyWait}</p>
-            : <button className="btn primary huge" onClick={() => sock.send({ type: 'ready', performanceId: perf.id })}>{t.readyBtn}</button>}
+            : <button className="btn primary huge" disabled={!!perf.video && videoStatus === 'loading'}
+                onClick={() => { keepScreenOn(); sock.send({ type: 'ready', performanceId: perf.id }); }}>{t.readyBtn}</button>}
         </>
       );
     }
@@ -178,6 +185,10 @@ function App() {
       {bar}
       <div className="pane">
         {error && <div className="msg err">{error}</div>}
+        {perf?.video && perf.phase !== 'done' && view?.me.status === 'approved' && (
+          <VideoPane t={t} performanceId={perf.id} video={perf.video} phase={perf.phase}
+            starts={perf.playback === 'host' ? 'auto' : 'button'} startedAt={perf.startedAt} skew={skew} onStatus={setVideoStatus} />
+        )}
         {body}
       </div>
     </div>

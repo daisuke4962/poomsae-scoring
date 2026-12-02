@@ -2,7 +2,7 @@
 // calling an athlete, and each category's ranking with any re-performances.
 import { useEffect, useState } from 'react';
 import {
-  RECOGNIZED_POOMSAE, parseAthletes, recorderTotal,
+  RECOGNIZED_POOMSAE, parseAthletes, recorderTotal, videoOf,
   type CategoryView, type ClientMessage, type HostView, type OrderMode, type RankRow, type RecorderDeductions, type Settings,
   type SlotView,
 } from '@poomsae-scoring/shared';
@@ -42,6 +42,13 @@ export function TournamentCard({ t, settings, record, busy, send }: { t: Dict; s
         <input className="field" type="number" min={10} max={600} value={limit} onChange={e => setLimit(e.target.value)}
           onBlur={() => Number(limit) !== settings.timeLimit && set({ timeLimit: Number(limit) })} />
       </label>
+      <div className="lbl">{t.playback}
+        <div className="seg">
+          <button disabled={busy} aria-pressed={settings.playback === 'host'} onClick={() => set({ playback: 'host' })}>{t.playbackHost}</button>
+          <button disabled={busy} aria-pressed={settings.playback === 'self'} onClick={() => set({ playback: 'self' })}>{t.playbackSelf}</button>
+        </div>
+        <span className="small">{settings.playback === 'host' ? t.playbackHostNote : t.playbackSelfNote}</span>
+      </div>
       <div className="record">
         <span className="muted small">{fmt(t.recordFile, { file: record })}</span>
         <div className="row">
@@ -61,7 +68,7 @@ export function CategoriesCard({ t, view, selected, select, send }: {
   t: Dict; view: HostView; selected: CategoryView | null; select: (id: string) => void; send: Send;
 }) {
   const [editing, setEditing] = useState<CategoryView | 'new' | null>(null);
-  const [tab, setTab] = useState<'order' | 'ranking'>('order');
+  const [tab, setTab] = useState<'order' | 'ranking' | 'videos'>('order');
 
   return (
     <section className="card">
@@ -105,10 +112,11 @@ export function CategoriesCard({ t, view, selected, select, send }: {
           <div className="seg">
             <button aria-pressed={tab === 'order'} onClick={() => setTab('order')}>{t.orderTab}</button>
             <button aria-pressed={tab === 'ranking'} onClick={() => setTab('ranking')}>{t.rankingTab}</button>
+            <button aria-pressed={tab === 'videos'} onClick={() => setTab('videos')}>{t.videosTab}</button>
           </div>
-          {tab === 'order'
-            ? <OrderList t={t} view={view} c={selected} send={send} />
-            : <Ranking t={t} view={view} c={selected} send={send} />}
+          {tab === 'order' ? <OrderList t={t} view={view} c={selected} send={send} />
+            : tab === 'ranking' ? <Ranking t={t} view={view} c={selected} send={send} />
+            : <Videos key={selected.id} t={t} c={selected} send={send} />}
         </>
       )}
     </section>
@@ -185,7 +193,7 @@ function OrderList({ t, view, c, send }: { t: Dict; view: HostView; c: CategoryV
               <tr key={s.key} className={s.state + (open === s.key ? ' editing' : '')}>
                 <td className="muted num">{i + 1}</td>
                 <td>{s.athlete}{s.affiliation && <span className="muted small"> · {s.affiliation}</span>}</td>
-                <td className="small">{s.poomsae}{label && <span className="muted"> · {label}</span>}</td>
+                <td className="small">{s.poomsae}{label && <span className="muted"> · {label}</span>}{c.videos?.[s.key] && <span className="muted" title="YouTube"> ▶</span>}</td>
                 <td className="num nowrap">
                   {s.state === 'done' && s.final && (
                     <>
@@ -254,6 +262,62 @@ function Correction({ t, c, s, send, close }: { t: Dict; c: CategoryView; s: Slo
           <span key={i}>{i > 0 && ' → '}{time(r.at)} {r.change === 'scored' ? t.changeScored : t.changeCorrected} {points(r.final)}</span>
         ))}
       </div>
+    </form>
+  );
+}
+
+/** Online: each performance's YouTube link. Pasted one by one, or many at once in performing order. */
+function Videos({ t, c, send }: { t: Dict; c: CategoryView; send: Send }) {
+  const stored = c.videos ?? {};
+  const [links, setLinks] = useState<Record<string, string>>(() => ({ ...stored }));
+  const [paste, setPaste] = useState('');
+  const storedKey = JSON.stringify(stored);
+  useEffect(() => setLinks({ ...stored }), [storedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bad = (v: string | undefined) => !!v?.trim() && !videoOf(v);
+  const dirty = c.slots.some(s => (links[s.key] ?? '').trim() !== (stored[s.key] ?? ''));
+  const anyBad = c.slots.some(s => bad(links[s.key]));
+  const fill = () => {
+    const lines = paste.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    const next = { ...links };
+    c.slots.forEach((s, i) => { if (lines[i] !== undefined) next[s.key] = lines[i]; });
+    setLinks(next);
+    setPaste('');
+  };
+  return (
+    <form className="form" onSubmit={e => {
+      e.preventDefault();
+      if (anyBad) return;
+      send({ type: 'setVideos', categoryId: c.id, videos: Object.fromEntries(c.slots.map(s => [s.key, (links[s.key] ?? '').trim()])) });
+    }}>
+      <p className="muted small">{t.videosHelp}</p>
+      <div className="table-wrap">
+        <table className="scores videos">
+          <tbody>
+            {c.slots.map((s, i) => {
+              const label = partLabel(t, { index: s.index, poomsaeCount: c.poomsae.length });
+              const v = links[s.key] ?? '';
+              return (
+                <tr key={s.key} className={s.state}>
+                  <td className="muted num">{i + 1}</td>
+                  <td className="small">{s.athlete}<div className="muted">{s.poomsae}{label && ` · ${label}`}</div></td>
+                  <td className="grow-cell">
+                    <input className={'field link' + (bad(v) ? ' bad' : '')} value={v} placeholder="https://youtu.be/…" inputMode="url"
+                      onChange={e => setLinks({ ...links, [s.key]: e.target.value })} />
+                    {bad(v) && <div className="warn-text small">{t.badLink}</div>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="row">
+        <button className="btn primary" type="submit" disabled={!dirty || anyBad}>{t.videoSave}</button>
+      </div>
+      <label className="lbl">{t.videosPaste}
+        <textarea className="field area" rows={4} value={paste} onChange={e => setPaste(e.target.value)} />
+      </label>
+      <div className="row"><button className="btn" type="button" disabled={!paste.trim()} onClick={fill}>{t.videosFill}</button></div>
     </form>
   );
 }

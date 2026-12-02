@@ -5,10 +5,11 @@
 // that screen may see. A judge never sees another judge's score, and nobody sees any score of a
 // performance until the whole panel has sent theirs (WT handbook: judges must not be swayed).
 import type { Frac, PanelMethod, RecorderDeductions, Sheet, Tenths } from './score.ts';
-import type { Category, OrderMode, RankRow, Settings, Slot } from './event.ts';
+import type { Category, OrderMode, Playback, RankRow, Settings, Slot } from './event.ts';
+import type { Video } from './youtube.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -37,6 +38,7 @@ export interface JudgeInfo {
   affiliation: string;
   status: JudgeStatus;
   connected: boolean;
+  remote: boolean;                             // joined through the online link rather than the venue's router
 }
 
 /**
@@ -80,6 +82,7 @@ export interface Performance {
   athlete: string;
   affiliation: string;
   poomsae: string;
+  video: Video | null;                         // online: the YouTube video of this performance
 }
 
 /** The recorder's work: the timer from Shi-jak to Ba-ro, and the deductions taken off the final score. */
@@ -105,6 +108,14 @@ export interface PanelView {
 }
 
 export interface JoinAddress { address: string; label: string; primary: boolean; url: string; qr: string }
+
+/** The online link: a Cloudflare quick tunnel to this PC, and the judges' link and QR code through it. */
+export interface TunnelInfo {
+  state: 'off' | 'starting' | 'up' | 'error';
+  url: string | null;
+  qr: string | null;
+  error: string | null;                        // 'missing' | 'spawn' | 'exited' | 'timeout'
+}
 
 export type SlotState = 'waiting' | 'current' | 'done';
 /** One seat's sheet as kept: who scored it, and whether the host typed it in from paper. */
@@ -139,6 +150,8 @@ export interface HostView {
   appVersion: string;
   session: string;
   addresses: JoinAddress[];
+  online: boolean;
+  tunnel: TunnelInfo;
   judges: JudgeInfo[];
   panel: PanelView;
   settings: Settings;
@@ -151,7 +164,9 @@ export interface HostView {
 export interface JudgeView {
   me: { id: string; name: string; affiliation: string; status: JudgeStatus };
   seat: Seat | null;
-  performance: (Performance & { phase: Phase }) | null;   // only when this judge sits on the panel
+  performance: (Performance & { phase: Phase; playback: Playback; startedAt: number | null }) | null;   // only when this judge sits on the panel
+  /** The host PC's clock when this view was sent, so a phone can tell how far into the video Shi-jak was. */
+  serverNow: number;
   ready: boolean;
   sent: Sheet | null;                                       // what the server holds from this judge
 }
@@ -190,6 +205,8 @@ export type ClientMessage =
   | { type: 'draw'; categoryId: string }
   | { type: 'addRerun'; categoryId: string; athleteIds: string[]; poomsae: string }
   | { type: 'deleteRerun'; categoryId: string; index: number }
+  | { type: 'setVideos'; categoryId: string; videos: Record<string, string> }   // slot key -> YouTube link ('' removes)
+  | { type: 'setOnline'; on: boolean }
   // host: running a performance
   | { type: 'call'; categoryId: string; slot: string }
   | { type: 'start' }

@@ -10,7 +10,7 @@ import WebSocket from 'ws';
 const [session, countArg, portArg] = process.argv.slice(2);
 const count = Number(countArg || 4), port = Number(portArg || 8788);
 if (!session) { console.error('usage: node apps/server/sim-judges.mjs <session> <count> [port]'); process.exit(1); }
-const PROTOCOL = 3;
+const PROTOCOL = 4;
 // SIM_SAME=1 gives every performance the same scores, so athletes tie (to try the tie-break).
 const SAME = process.env.SIM_SAME === '1';
 // SIM_DELAY=<ms> waits that long after Shi-jak before sending, as a judge watching the performance would.

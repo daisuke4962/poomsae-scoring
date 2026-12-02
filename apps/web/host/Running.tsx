@@ -9,6 +9,7 @@ import { fmt, type Dict } from '../src/i18n';
 import { partLabel, points, tenths } from '../src/format';
 import { Timer } from '../src/Timer';
 import { SheetTable, useSheetCells } from './SheetEditor';
+import { VideoPane } from '../src/VideoPane';
 
 type Send = (m: ClientMessage) => void;
 
@@ -27,6 +28,11 @@ export function PerformanceCard({ t, view, category, send }: { t: Dict; view: Ho
         <div className="athlete-name">{p.athlete}{p.affiliation && <span className="muted"> · {p.affiliation}</span>}</div>
         <div className="poomsae">{p.poomsae}</div>
       </div>
+      {/* Online: the host watches too, to keep the time and count boundary exits. */}
+      {p.video && p.phase !== 'done' && (
+        <VideoPane t={t} performanceId={p.id} video={p.video} phase={p.phase} starts="auto" startedAt={p.timing.startedAt} skew={0} />
+      )}
+      {view.online && !p.video && p.phase !== 'done' && <p className="msg info">{t.noVideo}</p>}
       {p.phase !== 'done' && (
         <div className="seat-chips">
           {p.seats.map(s => {

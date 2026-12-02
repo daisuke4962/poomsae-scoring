@@ -1,6 +1,6 @@
 # Poomsae Scoring
 
-Poomsae scoring for domestic open tournaments and practice. The host's PC runs the event and adds up the scores; judges score on their own phones or tablets. In the venue, judges open the scoring page from a QR code over the host's Wi-Fi router, with nothing to install. Online mode, for practice alongside official live streams, comes later.
+Poomsae scoring for domestic open tournaments and practice. The host's PC runs the event and adds up the scores; judges score on their own phones or tablets. In the venue, judges open the scoring page from a QR code over the host's Wi-Fi router, with nothing to install. Online, judges anywhere score each performance from its YouTube video, through a link to the host's PC. Practice alongside official live streams comes later.
 
 Not a World Taekwondo product and not for WT-recognized events. Scoring follows the WT Poomsae Competition Rules; how an event runs is up to its organizer. Keep paper score sheets as a backup. MIT licensed (see `LICENSE`).
 
@@ -16,7 +16,9 @@ The venue mode is done:
 - The record. Everything is written as it happens to one file per tournament (JSON Lines in `data/tournaments`, or `PS_DATA_DIR`), only ever appended to. A restart carries on from it, with the same QR code, so the judges' phones reconnect by themselves. The host can type in a seat's score from a paper sheet when a phone fails, correct a scored performance (each correction is a new revision; the earlier ones stay as the history), or withdraw a score so the athlete performs again. Scores (one row per seat) and rankings export as CSV that Excel opens directly. Phones' keys are kept only as hashes.
 - The Windows app. It runs the server and opens the host screen; with a second monitor connected, the results screen goes full screen there by itself. A Windows installer, updated from this repository's releases. The host screen has a short how-to (the 使い方 / How to use button).
 
-Download: https://github.com/daisuke4962/poomsae-scoring/releases/latest (the `.exe` only). Online mode comes next.
+- Online mode, with recorded videos. The host turns on Online and sends judges a link (a Cloudflare quick tunnel to the host's PC, so nothing to sign up for and nothing for judges to install). Each performance gets a YouTube link (unlisted is fine; a start time in the link is honoured). Either Shi-jak starts the video on every phone at once, or each judge presses play after Shi-jak; nobody can pause or rewind it. A phone that reloads mid-performance carries on where it should. The host's screen plays the video too, for the recorder's time and boundary count. Through the link only the judges' page can be reached.
+
+Download: https://github.com/daisuke4962/poomsae-scoring/releases/latest (the `.exe` only). Next: YouTube Live, and the practice mode.
 
 ## Using it at a tournament
 
@@ -26,7 +28,8 @@ The host screen's How to use button shows the same steps.
 2. **At the venue.** Switch on the Wi-Fi router and connect the PC to it. No internet is needed, but the router's client isolation (privacy separator) must be off. Connect the results monitor; the results screen goes full screen on it (or menu: Results screen; F11 or Esc toggles full screen). Judges join the Wi-Fi, scan the QR code and enter their name; approve each one, then fill the panel's seats. Ask the judges to turn off auto-lock.
 3. **Each performance.** Call the athlete, press Shi-jak when every seat is ready, Ba-ro when the performance ends. Over the time limit takes 0.3 by itself; count boundary exits with +. The result shows once every seat has sent.
 4. **When something goes wrong.** A phone fails: the judge scores on paper and you type it in for that seat. A wrong score: Correct, in the category's order list (every correction stays in the history), or withdraw it so the athlete performs again. The PC stops: start the app again; it carries on and the phones reconnect. Level on every count: set a re-performance on the Ranking tab.
-5. **Afterwards.** Export Scores (CSV) and Ranking (CSV). The record also stays in the record folder (menu), `%APPDATA%\Poomsae Scoring\data\tournaments`. For the next event, Start a new tournament; the earlier file stays.
+5. **Online.** Put each performance on YouTube (unlisted is fine) and paste its link on the category's Videos tab, one by one or many at once in performing order. Choose Online under Judges join here; after 5 to 20 seconds a link and QR code appear. Send the link to the judges: it changes every time Online is turned on and stops when the app closes. Under Video playback, choose whether the host starts it for all at Shi-jak or each judge plays it. A phone that will not start the video asks its judge to press the play button inside it.
+6. **Afterwards.** Export Scores (CSV) and Ranking (CSV). The record also stays in the record folder (menu), `%APPDATA%\Poomsae Scoring\data\tournaments`. For the next event, Start a new tournament; the earlier file stays.
 
 ### 大会での使い方
 
@@ -36,7 +39,8 @@ The host screen's How to use button shows the same steps.
 2. **会場で**　Wi-Fiルータの電源を入れ、パソコンをつなぐ。インターネットは要らないが、ルータのプライバシーセパレーター（端末同士の通信を止める機能）は切っておく。結果用のモニターをつなぐと結果画面が全画面で出る（メニューの「結果画面」でも出せる。F11 か Esc で全画面の切り替え）。審判は Wi-Fi につなぎ、QR コードを読み取って名前を入れる。一人ずつ「承認」して、パネルの席に入れる。スマホの自動ロックは切ってもらう。
 3. **演技ごとに**　選手を「呼ぶ」。全員が準備OKなら「Shi-jak」、演技が終わったら「Ba-ro」。制限時間を超えると自動で −0.3、場外は ＋ で数える。全員が送ると結果が出る。
 4. **困ったとき**　スマホが動かない：紙に採点してもらい、その席を「紙から入力」。点数の誤り：カテゴリの演技順の「訂正」（直した記録は履歴に残る）、演技をやり直すなら「この点数を取り消す」。パソコンが止まった：アプリを起動し直せば続きから始まり、スマホもつながり直す。すべてで同点：順位タブの「再演技を組む」。
-5. **終わったら**　「採点の記録（CSV）」と「順位（CSV）」を書き出す。記録はメニューの「記録のフォルダ」（`%APPDATA%\Poomsae Scoring\data\tournaments`）にも残る。次の大会は「新しい大会を始める」。前の大会のファイルは残る。
+5. **オンライン**　演技ごとの動画を YouTube に上げ（限定公開でよい）、カテゴリの「動画」タブにリンクを貼る（1つずつでも、演技の順にまとめてでも）。「審判の参加」で「オンライン」を選ぶと、5〜20 秒でリンクと QR コードが出る。リンクを審判に送る。リンクはオンラインにするたびに変わり、アプリを閉じると使えなくなる。「動画の再生」で、Shi-jak でホストが一斉に再生するか、各自で再生するかを選ぶ。動画が始まらないスマホには、動画の再生ボタンを押すよう出る。
+6. **終わったら**　「採点の記録（CSV）」と「順位（CSV）」を書き出す。記録はメニューの「記録のフォルダ」（`%APPDATA%\Poomsae Scoring\data\tournaments`）にも残る。次の大会は「新しい大会を始める」。前の大会のファイルは残る。
 
 ## Trying it
 
@@ -52,7 +56,7 @@ Without enough phones, `node apps/server/sim-judges.mjs <session> <count>` stand
 
 ## The Windows app
 
-`npm run desktop` builds and opens the app from the source. `npm run dist` makes the installer in `apps/desktop/release/upload` (the `.exe`, `latest.yml` and the blockmap); a release is those three files attached to a GitHub release tagged `v<version>`, and installed copies offer the update the next time they start (they ask before downloading). The app is not code-signed.
+`npm run desktop` builds and opens the app from the source. `npm run dist` makes the installer in `apps/desktop/release/upload` (the `.exe`, `latest.yml` and the blockmap); a release is those three files attached to a GitHub release tagged `v<version>`, and installed copies offer the update the next time they start (they ask before downloading). The app is not code-signed. The installer carries Cloudflare's `cloudflared` (Apache License 2.0, its licence beside it) for the online link; `apps/desktop/fetch-cloudflared.mjs` puts a pinned, checksummed copy in `apps/desktop/vendor` (about 55 MB, downloaded once; `npm run dist` runs it first). The video never goes through the tunnel: judges' phones play it from YouTube.
 
 ## Scoring
 

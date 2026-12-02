@@ -63,7 +63,7 @@ function App() {
       {view && (
         <main className="host-grid">
           <div className="col">
-            <Join t={t} view={view} />
+            <Join t={t} view={view} send={send} />
             <Judges t={t} judges={view.judges} approve={(judgeId, ok) => send({ type: 'approve', judgeId, ok })} />
             <Panel t={t} view={view} setPanel={(size, judgeIds) => send({ type: 'setPanel', size, judgeIds })} />
             <TournamentCard t={t} settings={view.settings} record={view.record} busy={!!view.performance && view.performance.phase !== 'done'} send={send} />
@@ -94,13 +94,38 @@ function Help({ t, close }: { t: Dict; close: () => void }) {
   );
 }
 
-function Join({ t, view }: { t: Dict; view: HostView }) {
+/** How judges join: the venue's router (a QR code per address), or the online link from anywhere. */
+function Join({ t, view, send }: { t: Dict; view: HostView; send: (m: ClientMessage) => void }) {
   const [pick, setPick] = useState(0);
+  const [copied, setCopied] = useState(false);
   const a = view.addresses[pick] ?? view.addresses[0];
+  const tn = view.tunnel;
+  const copy = () => {
+    if (!tn.url) return;
+    navigator.clipboard.writeText(tn.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {});
+  };
   return (
     <section className="card">
       <h2>{t.joinCard}</h2>
-      {!a ? <div className="msg err">{t.noAddress}</div> : (
+      <div className="seg">
+        <button aria-pressed={!view.online} onClick={() => view.online && send({ type: 'setOnline', on: false })}>{t.netVenue}</button>
+        <button aria-pressed={view.online} onClick={() => send({ type: 'setOnline', on: true })}>{t.netOnline}</button>
+      </div>
+      {view.online ? (
+        tn.state === 'up' && tn.url && tn.qr ? (
+          <>
+            <img src={tn.qr} alt="QR" className="qr" />
+            <div className="url">{tn.url}</div>
+            <div className="row"><button className="btn sm" onClick={copy}>{copied ? t.copied : t.copyLink}</button></div>
+            <p className="muted small">{t.onlineJoinHelp}</p>
+          </>
+        ) : tn.state === 'error' ? (
+          <>
+            <div className="msg err">{tn.error === 'missing' ? t.tunnelMissing : fmt(t.tunnelFailed, { why: tn.error ?? '' })}</div>
+            {tn.error !== 'missing' && <div className="row"><button className="btn sm" onClick={() => send({ type: 'setOnline', on: true })}>{t.tryAgain}</button></div>}
+          </>
+        ) : <p className="muted">{t.tunnelStarting}</p>
+      ) : !a ? <div className="msg err">{t.noAddress}</div> : (
         <>
           <img src={a.qr} alt="QR" className="qr" />
           <div className="url">{a.url}</div>
@@ -129,7 +154,7 @@ function Judges({ t, judges, approve }: { t: Dict; judges: JudgeInfo[]; approve:
         {judges.map(j => (
           <li key={j.id} className={j.status}>
             <span className={'dot' + (j.connected ? ' on' : '')} title={j.connected ? t.online : t.offline} />
-            <span className="grow">{j.name}{j.affiliation && <span className="muted"> · {j.affiliation}</span>}</span>
+            <span className="grow">{j.name}{j.affiliation && <span className="muted"> · {j.affiliation}</span>}{j.remote && <span className="muted small"> · {t.remote}</span>}</span>
             <span className="muted small">{status(j)}</span>
             {j.status !== 'approved' && <button className="btn sm primary" onClick={() => approve(j.id, true)}>{t.approve}</button>}
             {j.status === 'pending' && <button className="btn sm" onClick={() => approve(j.id, false)}>{t.turnAway}</button>}

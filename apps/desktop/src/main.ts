@@ -14,6 +14,8 @@ const DATA_DIR = join(app.getPath('userData'), 'data');
 const LOG_FILE = join(app.getPath('userData'), 'logs', 'app.log');
 // Packaged, the web files sit beside the program, outside the archive, so express can serve them.
 const WEB_DIST = app.isPackaged ? join(process.resourcesPath, 'web') : join(__dirname, '..', 'web');
+// The online link's program (Cloudflare's cloudflared), beside the web files.
+const CLOUDFLARED = app.isPackaged ? join(process.resourcesPath, 'cloudflared.exe') : join(__dirname, '..', 'vendor', 'cloudflared.exe');
 const ORIGIN = `http://localhost:${PORT}`;
 const HOME = `${ORIGIN}/host/`;
 const DISPLAY = `${ORIGIN}/display/`;
@@ -300,6 +302,7 @@ async function main() {
   process.env.PS_DATA_DIR = DATA_DIR;
   process.env.PS_WEB_DIST = WEB_DIST;
   process.env.PS_APP_VERSION = app.getVersion();
+  process.env.PS_CLOUDFLARED = CLOUDFLARED;
   // It hands a startup failure back here, rather than ending the process without a word.
   (globalThis as { __psFatal?: (e: Error) => void }).__psFatal = fatal;
 
@@ -339,5 +342,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
   app.on('window-all-closed', () => app.quit());
+  // The online link is a separate program: it must not outlive the app.
+  app.on('will-quit', () => { (globalThis as { __psShutdown?: () => void }).__psShutdown?.(); });
   main();
 }

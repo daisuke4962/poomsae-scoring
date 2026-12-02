@@ -12,9 +12,17 @@ export interface Settings {
   threeJudge: PanelMethod;                     // how a three-judge panel is averaged
   combine: Combine;                            // how a category's poomsae are put together
   timeLimit: number;                           // seconds from Shi-jak to Ba-ro; beyond it the recorder takes 0.3
+  playback: Playback;                          // online: who starts each performance's video
 }
 
-export const DEFAULT_SETTINGS: Settings = { name: '', threeJudge: 'mean', combine: 'average', timeLimit: 90 };
+/**
+ * Online, when a performance has a video:
+ * host: Shi-jak starts it on every judge's phone at once, and nobody can pause or rewind it
+ * self: each judge presses play on their own phone once Shi-jak opens the scoring
+ */
+export type Playback = 'host' | 'self';
+
+export const DEFAULT_SETTINGS: Settings = { name: '', threeJudge: 'mean', combine: 'average', timeLimit: 90, playback: 'host' };
 
 /**
  * byAthlete: each athlete performs all the category's poomsae in a row (A1 A2 B1 B2 ...)
@@ -34,6 +42,8 @@ export interface Category {
   order: OrderMode;
   athletes: Athlete[];                         // in performing order
   reruns: Rerun[];
+  /** Online: each performance's YouTube link as the host pasted it, by slot key. */
+  videos?: Record<string, string>;
 }
 
 /** One performance to be called: an athlete and one of the category's poomsae, or a re-performance. */

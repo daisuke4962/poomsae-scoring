@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  PROTOCOL_VERSION, ITEM_MAX, MINOR, MAJOR, RESTART, accuracyFrom,
-  type Deduction, type JudgeView, type Sheet, type Tenths,
+  PROTOCOL_VERSION, ITEM_MAX, MINOR, MAJOR, RESTART, accuracyFrom, presentationOf, showDiff, showPoints,
+  type Deduction, type Diff, type JudgeSummary, type JudgeView, type Official, type Sheet, type Tenths,
 } from '@poomsae-scoring/shared';
 import { Socket } from '../src/ws';
 import { useLang, fmt, errorText, type Dict } from '../src/i18n';
@@ -75,12 +75,22 @@ function App() {
   const tRef = useRef<Dict>(t);
   tRef.current = t;
 
-  // Keep the draft in step with the athlete the server says is up.
+  // Keep the draft in step with the athlete the server says is up (in practice, the performance being scored).
   const perf = view?.performance ?? null;
+  const practice = view?.practice ?? null;
+  const scoringId = perf?.id ?? practice?.item?.id ?? null;
   useEffect(() => {
-    if (!perf) return;
-    if (!draft || draft.performanceId !== perf.id) setDraft(freshDraft(perf.id));
-  }, [perf?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!scoringId) return;
+    if (!draft || draft.performanceId !== scoringId) setDraft(freshDraft(scoringId));
+  }, [scoringId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The same for practice: sent, not yet held by the server, and still taken.
+  useEffect(() => {
+    const it = practice?.item;
+    if (!it || practice.sent || practice.official || !draft?.submitted || draft.performanceId !== it.id) return;
+    const sheet = sheetOf(draft);
+    if (sheet) sock.sendReliable({ type: 'practiceSubmit', id: submitId(it.id), itemId: it.id, sheet });
+  }, [practice?.item?.id, practice?.sent, draft?.submitted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sent before the connection dropped (or the page reloaded) but not yet held by the server: send again.
   useEffect(() => {
@@ -136,6 +146,41 @@ function App() {
     if (!view) return <p className="muted center">{t.notConnected}</p>;
     if (view.me.status === 'pending') return <p className="big-note">{t.pending}</p>;
     if (view.me.status === 'rejected') return <p className="big-note">{t.rejected}</p>;
+    if (practice) {
+      const it = practice.item;
+      const mine = practice.summary && <MySummary t={t} s={practice.summary} />;
+      if (!it) return <><p className="big-note">{t.practiceWaiting}</p>{mine}</>;
+      const head = (
+        <div className="athlete">
+          <div className="muted">{fmt(t.practiceItem, { n: it.n })}{it.poomsae && ` · ${it.poomsae}`}</div>
+          {it.athlete && <div className="athlete-name">{it.athlete}</div>}
+        </div>
+      );
+      if (practice.sent) {
+        return (
+          <>
+            {head}
+            {practice.late && <p className="warn-text small">{t.late}</p>}
+            {practice.official && practice.diff
+              ? <Compare t={t} sheet={practice.sent} official={practice.official} diff={practice.diff} />
+              : <><p className="big-note">{t.practiceSentWait}</p><OwnScore t={t} sheet={practice.sent} /></>}
+            {mine}
+          </>
+        );
+      }
+      if (practice.official) return <>{head}<p className="big-note">{t.practiceNoSend}</p>{mine}</>;
+      if (!draft || draft.performanceId !== it.id) return null;
+      if (draft.submitted) return <>{head}<p className="big-note">{t.practiceSentWait}</p></>;
+      return (
+        <>
+          {it.state === 'closed' && <p className="msg info">{t.practiceLateNote}</p>}
+          <Scoring t={t} draft={draft} setDraft={setDraft} head={head} onSend={sheet => {
+            setDraft({ ...draft, submitted: true });
+            sock.sendReliable({ type: 'practiceSubmit', id: submitId(it.id), itemId: it.id, sheet });
+          }} />
+        </>
+      );
+    }
     if (!perf) {
       return (
         <>
@@ -257,6 +302,31 @@ function Scoring({ t, draft, setDraft, head, onSend }: {
       {!sheet && <p className="muted center">{t.chooseAll}</p>}
       <button className="btn primary huge" disabled={!sheet} onClick={() => setDraft({ ...draft, stage: 'check' })}>{t.review}</button>
     </>
+  );
+}
+
+/** Practice: this person's score against the official one. */
+function Compare({ t, sheet, official, diff }: { t: Dict; sheet: Sheet; official: Official; diff: Diff }) {
+  return (
+    <table className="scores compare">
+      <thead><tr><th /><th>{t.practiceYou}</th><th>{t.practiceOfficial}</th><th>{t.practiceDiff}</th></tr></thead>
+      <tbody>
+        <tr><td>{t.accuracy}</td><td>{tenths(sheet.accuracy)}</td><td>{showPoints(official.accuracy)}</td><td><b>{showDiff(diff.accuracy)}</b></td></tr>
+        <tr><td>{t.presentation}</td><td>{tenths(presentationOf(sheet))}</td><td>{showPoints(official.presentation)}</td><td><b>{showDiff(diff.presentation)}</b></td></tr>
+      </tbody>
+    </table>
+  );
+}
+
+/** Practice: this person's leaning so far, against the panel. */
+function MySummary({ t, s }: { t: Dict; s: JudgeSummary }) {
+  const lean = (f: { n: number }) => (f.n > 0 ? t.looser : f.n < 0 ? t.stricter : t.same);
+  return (
+    <div className="check small">
+      <div className="muted">{fmt(t.practiceMySummary, { n: s.count })}</div>
+      <div><span>{t.accuracy}</span><b>{showDiff(s.accuracy)} <span className="muted">{lean(s.accuracy)}</span></b></div>
+      <div><span>{t.presentation}</span><b>{showDiff(s.presentation)} <span className="muted">{lean(s.presentation)}</span></b></div>
+    </div>
   );
 }
 

@@ -72,6 +72,7 @@ export function frac(n: number, d = 1): Frac {
 export const add = (a: Frac, b: Frac): Frac => frac(a.n * b.d + b.n * a.d, a.d * b.d);
 export const sub = (a: Frac, b: Frac): Frac => frac(a.n * b.d - b.n * a.d, a.d * b.d);
 export const div = (a: Frac, k: number): Frac => frac(a.n, a.d * k);
+export const abs = (a: Frac): Frac => frac(Math.abs(a.n), a.d);
 /** Negative when a < b, zero when equal, positive when a > b. */
 export const compare = (a: Frac, b: Frac): number => a.n * b.d - b.n * a.d;
 

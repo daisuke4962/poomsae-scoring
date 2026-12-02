@@ -1,6 +1,6 @@
 # Poomsae Scoring
 
-Poomsae scoring for domestic open tournaments and practice. The host's PC runs the event and adds up the scores; judges score on their own phones or tablets. In the venue, judges open the scoring page from a QR code over the host's Wi-Fi router, with nothing to install. Online, judges anywhere score each performance from its YouTube video, through a link to the host's PC. Practice alongside official live streams comes later.
+Poomsae scoring for domestic open tournaments and practice. The host's PC runs the event and adds up the scores; judges score on their own phones or tablets. In the venue, judges open the scoring page from a QR code over the host's Wi-Fi router, with nothing to install. Online, judges anywhere score each performance from its YouTube video, through a link to the host's PC. Practice mode lets any number of people score along with an official stream and see how they compare with the official panel.
 
 Not a World Taekwondo product and not for WT-recognized events. Scoring follows the WT Poomsae Competition Rules; how an event runs is up to its organizer. Keep paper score sheets as a backup. MIT licensed (see `LICENSE`).
 
@@ -18,7 +18,9 @@ The venue mode is done:
 
 - Online mode, with recorded videos. The host turns on Online and sends judges a link (a Cloudflare quick tunnel to the host's PC, so nothing to sign up for and nothing for judges to install). Each performance gets a YouTube link (unlisted is fine; a start time in the link is honoured). Either Shi-jak starts the video on every phone at once, or each judge presses play after Shi-jak; nobody can pause or rewind it. A phone that reloads mid-performance carries on where it should. The host's screen plays the video too, for the recorder's time and boundary count. Through the link only the judges' page can be reached.
 
-Download: https://github.com/daisuke4962/poomsae-scoring/releases/latest (the `.exe` only). Next: YouTube Live, and the practice mode.
+- Practice mode. Switch the host screen to Practice. Anyone approved scores each performance on the same scoring screen, with no seats and no limit on numbers; everyone watches the official stream (or a TV). The host opens the scoring when a performance starts, closes it before the official score shows (a score sent after that is kept, marked), and types the official accuracy and presentation in. Each person's phone shows their difference from the panel and their leaning so far (stricter or more generous); the host sees everyone's, a summary, and the performances furthest off. Only accuracy and presentation are compared. Practice has its own record (`data/practice`), resumes after a restart, and exports as CSV.
+
+Download: https://github.com/daisuke4962/poomsae-scoring/releases/latest (the `.exe` only). Next: YouTube Live for tournaments.
 
 ## Using it at a tournament
 
@@ -29,7 +31,8 @@ The host screen's How to use button shows the same steps.
 3. **Each performance.** Call the athlete, press Shi-jak when every seat is ready, Ba-ro when the performance ends. Over the time limit takes 0.3 by itself; count boundary exits with +. The result shows once every seat has sent.
 4. **When something goes wrong.** A phone fails: the judge scores on paper and you type it in for that seat. A wrong score: Correct, in the category's order list (every correction stays in the history), or withdraw it so the athlete performs again. The PC stops: start the app again; it carries on and the phones reconnect. Level on every count: set a re-performance on the Ranking tab.
 5. **Online.** Put each performance on YouTube (unlisted is fine) and paste its link on the category's Videos tab, one by one or many at once in performing order. Choose Online under Judges join here; after 5 to 20 seconds a link and QR code appear. Send the link to the judges: it changes every time Online is turned on and stops when the app closes. Under Video playback, choose whether the host starts it for all at Shi-jak or each judge plays it. A phone that will not start the video asks its judge to press the play button inside it.
-6. **Afterwards.** Export Scores (CSV) and Ranking (CSV). The record also stays in the record folder (menu), `%APPDATA%\Poomsae Scoring\data\tournaments`. For the next event, Start a new tournament; the earlier file stays.
+6. **Practice.** Choose Practice at the top of the host screen; judges join as usual, any number. Watch the official stream. When a performance starts, type the athlete if you like and press Open scoring. Press Close before the official score shows, then type the official accuracy and presentation as the stream shows them (2.37, 4.93). Practice (CSV) takes it home. After restarting the app, choose Practice again; what was scored is still there.
+7. **Afterwards.** Export Scores (CSV) and Ranking (CSV). The record also stays in the record folder (menu), `%APPDATA%\Poomsae Scoring\data\tournaments`. For the next event, Start a new tournament; the earlier file stays.
 
 ### 大会での使い方
 
@@ -40,7 +43,8 @@ The host screen's How to use button shows the same steps.
 3. **演技ごとに**　選手を「呼ぶ」。全員が準備OKなら「Shi-jak」、演技が終わったら「Ba-ro」。制限時間を超えると自動で −0.3、場外は ＋ で数える。全員が送ると結果が出る。
 4. **困ったとき**　スマホが動かない：紙に採点してもらい、その席を「紙から入力」。点数の誤り：カテゴリの演技順の「訂正」（直した記録は履歴に残る）、演技をやり直すなら「この点数を取り消す」。パソコンが止まった：アプリを起動し直せば続きから始まり、スマホもつながり直す。すべてで同点：順位タブの「再演技を組む」。
 5. **オンライン**　演技ごとの動画を YouTube に上げ（限定公開でよい）、カテゴリの「動画」タブにリンクを貼る（1つずつでも、演技の順にまとめてでも）。「審判の参加」で「オンライン」を選ぶと、5〜20 秒でリンクと QR コードが出る。リンクを審判に送る。リンクはオンラインにするたびに変わり、アプリを閉じると使えなくなる。「動画の再生」で、Shi-jak でホストが一斉に再生するか、各自で再生するかを選ぶ。動画が始まらないスマホには、動画の再生ボタンを押すよう出る。
-6. **終わったら**　「採点の記録（CSV）」と「順位（CSV）」を書き出す。記録はメニューの「記録のフォルダ」（`%APPDATA%\Poomsae Scoring\data\tournaments`）にも残る。次の大会は「新しい大会を始める」。前の大会のファイルは残る。
+6. **練習**　ホスト画面の上の「練習」を選ぶ。審判の参加はいつもどおりで、人数はいくらでも。公式の中継を見ながら、演技が始まったら選手名を入れて（任意）「採点開始」。公式の点が出る前に「締め切り」、出たら公式の正確性と表現を表示どおりに入れる（2.37、4.93）。「練習の記録（CSV）」で持ち帰れる。アプリを起動し直したら、もう一度「練習」を選べば続きから。
+7. **終わったら**　「採点の記録（CSV）」と「順位（CSV）」を書き出す。記録はメニューの「記録のフォルダ」（`%APPDATA%\Poomsae Scoring\data\tournaments`）にも残る。次の大会は「新しい大会を始める」。前の大会のファイルは残る。
 
 ## Trying it
 

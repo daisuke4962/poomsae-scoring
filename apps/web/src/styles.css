@@ -193,3 +193,11 @@ b.num{min-width:1.5em;text-align:center}
 table.videos td.grow-cell{width:100%}
 .field.link{height:36px;font-size:14px;width:100%;min-width:220px}
 .field.bad{border-color:var(--warn,#e5a50a)}
+
+/* ---- practice ---- */
+.seg.mode{width:auto}
+.seg.mode button{padding:6px 14px}
+.practice-now{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.open-form{border-top:1px solid var(--line);padding-top:12px}
+ul.plain{list-style:none;padding:0;margin:4px 0 12px;display:flex;flex-direction:column;gap:4px}
+table.compare td:first-child{color:var(--muted,#8a96ab)}

@@ -10,7 +10,7 @@ import WebSocket from 'ws';
 const [session, countArg, portArg] = process.argv.slice(2);
 const count = Number(countArg || 4), port = Number(portArg || 8788);
 if (!session) { console.error('usage: node apps/server/sim-judges.mjs <session> <count> [port]'); process.exit(1); }
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 // SIM_SAME=1 gives every performance the same scores, so athletes tie (to try the tie-break).
 const SAME = process.env.SIM_SAME === '1';
 // SIM_DELAY=<ms> waits that long after Shi-jak before sending, as a judge watching the performance would.
@@ -29,6 +29,16 @@ for (let n = 1; n <= count; n++) {
     if (msg.type === 'error') console.log(`${name}: error ${msg.code}`);
     if (msg.type !== 'judge') return;
     const v = msg.view, p = v.performance;
+    // Practice: score the open performance like anyone else (no seat, no ready, no Shi-jak).
+    const it = v.practice?.item;
+    if (it && it.state === 'open' && !v.practice.sent && !done.has(it.id) && n !== SILENT) {
+      done.add(it.id);
+      const accuracy = 25 + ((n * 3) % 9), item = 14 + (n % 5);
+      setTimeout(() => ws.send(JSON.stringify({
+        type: 'practiceSubmit', id: `${it.id}:${key}`, itemId: it.id, sheet: { accuracy, presentation: [item, item, item + 1] },
+      })), DELAY + 300 + n * 200);
+      console.log(`${name} (practice ${it.n}): accuracy ${accuracy / 10}, presentation ${(item * 3 + 1) / 10}`);
+    }
     if (!p) return;
     if (p.phase === 'ready' && !v.ready) ws.send(JSON.stringify({ type: 'ready', performanceId: p.id }));
     if (p.phase === 'scoring' && !v.sent && !done.has(p.id) && n !== SILENT) {

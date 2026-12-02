@@ -13,6 +13,7 @@ import { useLang, fmt, errorText, type Dict } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
 import { PerformanceCard } from './Running';
 import { CategoriesCard, TournamentCard } from './Tournament';
+import { PracticeCard, PracticeRecordCard, PracticeSummaryCard } from './Practice';
 import '../src/styles.css';
 
 function App() {
@@ -53,6 +54,14 @@ function App() {
         {view?.settings.name && <span>{view.settings.name}</span>}
         <span className="muted">{view && fmt(t.version, { v: view.appVersion })}</span>
         <span className="spacer" />
+        {view && (
+          <div className="seg mode">
+            <button aria-pressed={view.mode === 'tournament'} onClick={() => send({ type: 'setMode', mode: 'tournament' })}>{t.modeTournament}</button>
+            {/* Not while an athlete of the tournament is called or performing. */}
+            <button aria-pressed={view.mode === 'practice'} disabled={view.mode !== 'practice' && !!view.performance && view.performance.phase !== 'done'}
+              onClick={() => send({ type: 'setMode', mode: 'practice' })}>{t.modePractice}</button>
+          </div>
+        )}
         <span className="status"><span className={'dot' + (connected ? ' on' : '')} />{connected ? t.connected : t.notConnected}</span>
         <button className="btn" aria-pressed={help} onClick={() => setHelp(!help)}>{t.helpButton}</button>
         <a className="btn" href="/display/" target="ps-display">{t.openDisplay}</a>
@@ -60,7 +69,20 @@ function App() {
       </header>
       {error && <div className="msg err">{errorText(t, error as never)}</div>}
       {help && <Help t={t} close={() => setHelp(false)} />}
-      {view && (
+      {view && view.mode === 'practice' && (
+        <main className="host-grid">
+          <div className="col">
+            <Join t={t} view={view} send={send} />
+            <Judges t={t} judges={view.judges} approve={(judgeId, ok) => send({ type: 'approve', judgeId, ok })} />
+            <PracticeRecordCard t={t} view={view} send={send} />
+          </div>
+          <div className="col">
+            <PracticeCard t={t} view={view} send={send} />
+            <PracticeSummaryCard t={t} view={view} send={send} />
+          </div>
+        </main>
+      )}
+      {view && view.mode === 'tournament' && (
         <main className="host-grid">
           <div className="col">
             <Join t={t} view={view} send={send} />

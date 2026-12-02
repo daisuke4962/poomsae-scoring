@@ -7,9 +7,10 @@
 import type { Frac, PanelMethod, RecorderDeductions, Sheet, Tenths } from './score.ts';
 import type { Category, OrderMode, Playback, RankRow, Settings, Slot } from './event.ts';
 import type { Video } from './youtube.ts';
+import type { Diff, JudgeSummary, Official } from './practice.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -146,7 +147,40 @@ export interface CategoryView extends Category {
 /** What the results screen shows: the performance under way, or a category's ranking. */
 export type Showing = { kind: 'performance' } | { kind: 'ranking'; categoryId: string };
 
+/** What the host is running: the tournament, or practice (scoring along with an official stream). */
+export type Mode = 'tournament' | 'practice';
+
+/**
+ * One performance scored in practice.
+ * open:   being scored
+ * closed: the host closed it before the official score showed; a score sent now is marked late
+ * An official score can be entered once closed (entering it closes it too); after that nothing more is taken.
+ */
+export type PracticeState = 'open' | 'closed';
+
+export interface PracticeRow { judgeId: string; judgeName: string; sheet: Sheet; late: boolean; diff: Diff | null }
+
+export interface PracticeItemView {
+  id: string;
+  n: number;                                   // 1, 2, 3 … in this practice
+  athlete: string;
+  poomsae: string;
+  state: PracticeState;
+  official: Official | null;
+  sentIds: string[];                           // who has sent
+  rows: PracticeRow[];                         // everyone's scores, once closed
+}
+
+export interface PracticeView {
+  record: string;                              // the file this practice is written to
+  items: PracticeItemView[];                   // oldest first; the last is the one being scored
+  summary: JudgeSummary[];
+  spreads: { itemId: string; count: number; spread: Frac }[];   // furthest from the panel first
+}
+
 export interface HostView {
+  mode: Mode;
+  practice: PracticeView;
   appVersion: string;
   session: string;
   addresses: JoinAddress[];
@@ -167,6 +201,15 @@ export interface JudgeView {
   performance: (Performance & { phase: Phase; playback: Playback; startedAt: number | null }) | null;   // only when this judge sits on the panel
   /** The host PC's clock when this view was sent, so a phone can tell how far into the video Shi-jak was. */
   serverNow: number;
+  /** In practice: the performance being scored, what this person sent, and how it compares. */
+  practice: {
+    item: { id: string; n: number; athlete: string; poomsae: string; state: PracticeState } | null;
+    sent: Sheet | null;
+    late: boolean;
+    official: Official | null;
+    diff: Diff | null;
+    summary: JudgeSummary | null;
+  } | null;
   ready: boolean;
   sent: Sheet | null;                                       // what the server holds from this judge
 }
@@ -194,6 +237,7 @@ export type ClientMessage =
   // judge
   | { type: 'ready'; performanceId: string }
   | { type: 'submit'; id: string; performanceId: string; sheet: Sheet }
+  | { type: 'practiceSubmit'; id: string; itemId: string; sheet: Sheet }
   // host: judges and panel
   | { type: 'approve'; judgeId: string; ok: boolean }
   | { type: 'setPanel'; size: PanelSize; judgeIds: (string | null)[] }
@@ -219,7 +263,13 @@ export type ClientMessage =
   | { type: 'enterScore'; seat: Seat; sheet: Sheet }       // a seat's score typed in from paper, while scoring
   | { type: 'correct'; categoryId: string; slot: string; sheets: { seat: Seat; sheet: Sheet }[]; recorder: RecorderDeductions }
   | { type: 'void'; categoryId: string; slot: string }      // withdraw a score; the athlete performs again
-  | { type: 'newTournament' };
+  | { type: 'newTournament' }
+  // host: practice
+  | { type: 'setMode'; mode: Mode }
+  | { type: 'practiceOpen'; athlete: string; poomsae: string }
+  | { type: 'practiceClose' }
+  | { type: 'practiceOfficial'; itemId: string; accuracy: string; presentation: string }   // as typed
+  | { type: 'practiceNew' };
 
 export type ErrorCode =
   | 'protocol'        // the page is older or newer than the server
@@ -228,7 +278,8 @@ export type ErrorCode =
   | 'name'            // a judge must give a name
   | 'badSheet'        // a score outside the rules
   | 'notOpen'         // the performance is not open for that
-  | 'alreadySent';    // a different score was already sent for this seat
+  | 'alreadySent'     // a different score was already sent for this seat
+  | 'badOfficial';    // an official score that is not a number in range
 
 export type ServerMessage =
   | { type: 'pong' }

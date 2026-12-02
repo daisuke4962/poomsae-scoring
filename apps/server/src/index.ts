@@ -15,17 +15,19 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { detectPrimaryIPv4, isLoopback, lanCandidates } from './net.ts';
-import { Store, type Line, type SavedSeat } from './store.ts';
+import { Store, type Line, type PracticeEntry as PracticeLine, type SavedSeat } from './store.ts';
 import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
-import { rankingCsv, resultsCsv, type CsvLang } from './csv.ts';
+import { practiceCsv, rankingCsv, resultsCsv, type CsvLang } from './csv.ts';
 import {
   PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
   droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
-  showPoints, slotsFor, videoOf,
+  showPoints, slotsFor, videoOf, diffOf, itemSpreads, parseOfficial, summarize,
+  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX,
   type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
   type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
   type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
   type Sheet, type Showing, type SlotDetail, type TunnelInfo,
+  type Mode, type Official, type PracticeEntry, type PracticeView,
 } from '@poomsae-scoring/shared';
 
 const PORT = Number(process.env.PORT || 8788);
@@ -48,6 +50,8 @@ let SESSION = newSession();
 let PRIMARY_IP: string | null = null;
 
 const store = new Store(DATA_DIR);
+// Practice keeps its own record, apart from the tournament's.
+const practiceStore = new Store<PracticeLine>(DATA_DIR, 'practice');
 
 // ---------- state ----------
 
@@ -98,6 +102,81 @@ const done = new Map<string, Current>();
 const doneKey = (categoryId: string, slot: string) => `${categoryId}/${slot}`;
 
 let showing: Showing = { kind: 'performance' };
+
+// ---------- practice ----------
+// Scoring along with an official stream and comparing with the panel. Anyone approved takes part;
+// there are no seats. The newest performance is the one being scored.
+
+let mode: Mode = 'tournament';
+
+interface PracticeSent { judgeName: string; sheet: Sheet; late: boolean; submitId: string; at: string }
+interface PracticeItem {
+  id: string;
+  athlete: string;
+  poomsae: string;
+  closed: boolean;
+  official: Official | null;
+  sent: Map<string, PracticeSent>;             // by judge id
+}
+const items: PracticeItem[] = [];
+const currentItem = (): PracticeItem | null => items[items.length - 1] ?? null;
+
+function practiceEntries(): PracticeEntry[] {
+  return items.flatMap(it => (it.official
+    ? [...it.sent].map(([judgeId, s]) => ({ judgeId, judgeName: s.judgeName, itemId: it.id, diff: diffOf(s.sheet, it.official!) }))
+    : []));
+}
+
+function practiceView(): PracticeView {
+  const entries = practiceEntries();
+  return {
+    record: practiceStore.name,
+    items: items.map((it, i) => ({
+      id: it.id, n: i + 1, athlete: it.athlete, poomsae: it.poomsae, state: it.closed ? 'closed' : 'open', official: it.official,
+      sentIds: [...it.sent.keys()],
+      // Nobody's score is shown while the performance is still being scored.
+      rows: it.closed
+        ? [...it.sent].map(([judgeId, s]) => ({
+          judgeId, judgeName: s.judgeName, sheet: s.sheet, late: s.late, diff: it.official ? diffOf(s.sheet, it.official) : null,
+        }))
+        : [],
+    })),
+    summary: summarize(entries),
+    spreads: itemSpreads(entries),
+  };
+}
+
+function judgePractice(j: Judge): JudgeView['practice'] {
+  if (mode !== 'practice') return null;
+  const it = currentItem();
+  const mine = it?.sent.get(j.id);
+  return {
+    item: it && { id: it.id, n: items.length, athlete: it.athlete, poomsae: it.poomsae, state: it.closed ? 'closed' : 'open' },
+    sent: mine?.sheet ?? null,
+    late: !!mine?.late,
+    official: it?.official ?? null,
+    diff: mine && it?.official ? diffOf(mine.sheet, it.official) : null,
+    summary: summarize(practiceEntries().filter(e => e.judgeId === j.id))[0] ?? null,
+  };
+}
+
+function replayPractice(lines: PracticeLine[]) {
+  for (const e of lines) {
+    const it = 'itemId' in e ? items.find(x => x.id === e.itemId) : undefined;
+    switch (e.t) {
+      case 'item': items.push({ id: e.id, athlete: e.athlete, poomsae: e.poomsae, closed: false, official: null, sent: new Map() }); break;
+      case 'psheet': it?.sent.set(e.judgeId, { judgeName: e.judgeName, sheet: e.sheet, late: e.late, submitId: '', at: (e as { at?: string }).at ?? '' }); break;
+      case 'close': if (it) it.closed = true; break;
+      case 'official': if (it) { it.official = { accuracy: e.accuracy, presentation: e.presentation }; it.closed = true; } break;
+    }
+  }
+}
+
+function closeItem(it: PracticeItem) {
+  if (it.closed) return;
+  it.closed = true;
+  practiceStore.append({ t: 'close', itemId: it.id });
+}
 
 const hosts = new Set<WebSocket>();
 const displays = new Set<WebSocket>();
@@ -186,6 +265,8 @@ const timingOf = (c: Current) => ({ startedAt: c.startedAt, endedAt: c.endedAt, 
 
 async function hostView(): Promise<HostView> {
   return {
+    mode,
+    practice: practiceView(),
     appVersion: APP_VERSION,
     session: SESSION,
     addresses: await joinAddresses(),
@@ -217,15 +298,17 @@ function judgeView(j: Judge): JudgeView {
   return {
     me: { id: j.id, name: j.name, affiliation: j.affiliation, status: j.status },
     seat: seatNow ?? panelSeat,
-    performance: current && seatNow
+    performance: current && seatNow && mode === 'tournament'
       ? { ...current.p, phase: current.phase, playback: settings.playback, startedAt: current.startedAt } : null,
     ready: !!(current && seatNow && current.ready.has(seatNow)),
     sent: sent ? sent.sheet : null,
     serverNow: Date.now(),
+    practice: judgePractice(j),
   };
 }
 
 function displayView(): DisplayView {
+  if (mode === 'practice') return { tournament: settings.name, performance: null, result: null, ranking: null };
   const sh = showing;
   const cat = sh.kind === 'ranking' ? categories.find(c => c.id === sh.categoryId) : undefined;
   if (cat) {
@@ -488,8 +571,18 @@ app.use((req, res, next) => {
 
 app.get('/export/:kind.csv', (req, res) => {
   const kind = req.params.kind;
-  if (kind !== 'results' && kind !== 'ranking') { res.status(404).end(); return; }
+  if (kind !== 'results' && kind !== 'ranking' && kind !== 'practice') { res.status(404).end(); return; }
   const lang: CsvLang = req.query.lang === 'ja' ? 'ja' : 'en';
+  if (kind === 'practice') {
+    const body = practiceCsv(lang, items.map((it, i) => ({
+      n: i + 1, athlete: it.athlete, poomsae: it.poomsae, official: it.official, sent: [...it.sent.values()],
+    })));
+    const base = practiceStore.name.replace(/\.jsonl$/, '');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${base}.csv"`);
+    res.send(body);
+    return;
+  }
   const data = exportData();
   const body = kind === 'results' ? resultsCsv(lang, data) : rankingCsv(lang, data);
   const base = `${settings.name || 'poomsae'}-${kind}`.replace(/[\\/:*?"<>|]/g, '_');
@@ -571,6 +664,21 @@ wss.on('connection', (ws, req) => {
 
   function judgeMessage(j: Judge, msg: ClientMessage): boolean {
     if (j.status !== 'approved') return false;
+    if (msg.type === 'practiceSubmit') {
+      send(ws, { type: 'ack', id: String(msg.id) });
+      const it = currentItem();
+      if (mode !== 'practice' || !it || it.id !== msg.itemId || it.official) return fail('notOpen');
+      const had = it.sent.get(j.id);
+      if (had) return had.submitId === msg.id ? false : fail('alreadySent');
+      const sheet = sheetFrom(msg.sheet);
+      if (!sheet) return fail('badSheet');
+      // Sent after the host closed it: kept, and marked, since the official score may already have shown.
+      const s = { judgeName: j.name, sheet, late: it.closed, submitId: String(msg.id), at: new Date().toISOString() };
+      it.sent.set(j.id, s);
+      practiceStore.append({ t: 'psheet', itemId: it.id, judgeId: j.id, judgeName: j.name, sheet, late: s.late });
+      console.log(`  practice ${items.length}: ${j.name} sent${s.late ? ' (after closing)' : ''}`);
+      return true;
+    }
     const seat = current ? [...current.judgeAt].find(([, id]) => id === j.id)?.[0] : undefined;
     switch (msg.type) {
       case 'ready': {
@@ -831,6 +939,51 @@ wss.on('connection', (ws, req) => {
         console.log(`  withdrawn: ${d.p.athlete} (${d.p.poomsae}); to be performed again`);
         return true;
       }
+      case 'setMode': {
+        if (msg.mode !== 'tournament' && msg.mode !== 'practice') return false;
+        // Not while an athlete of the tournament is called or performing.
+        if (msg.mode === 'practice' && current && current.phase !== 'done') return false;
+        mode = msg.mode;
+        console.log(`mode: ${mode}`);
+        return true;
+      }
+      case 'practiceOpen': {
+        if (mode !== 'practice') return false;
+        const last = currentItem();
+        if (last) closeItem(last);
+        const it: PracticeItem = { id: newId(), athlete: clean(msg.athlete, 60), poomsae: clean(msg.poomsae, 40), closed: false, official: null, sent: new Map() };
+        items.push(it);
+        practiceStore.append({ t: 'item', id: it.id, athlete: it.athlete, poomsae: it.poomsae });
+        console.log(`practice ${items.length}: open${it.athlete ? ` (${it.athlete})` : ''}`);
+        return true;
+      }
+      case 'practiceClose': {
+        const it = currentItem();
+        if (mode !== 'practice' || !it || it.closed) return false;
+        closeItem(it);
+        console.log(`practice ${items.length}: closed, ${it.sent.size} sent`);
+        return true;
+      }
+      case 'practiceOfficial': {
+        // Also to correct one typed in wrong, on any earlier performance.
+        const it = items.find(x => x.id === msg.itemId);
+        if (!it) return false;
+        const accuracy = parseOfficial(String(msg.accuracy ?? ''), OFFICIAL_ACCURACY_MAX);
+        const presentation = parseOfficial(String(msg.presentation ?? ''), OFFICIAL_PRESENTATION_MAX);
+        if (!accuracy || !presentation) return fail('badOfficial');
+        closeItem(it);
+        it.official = { accuracy, presentation };
+        practiceStore.append({ t: 'official', itemId: it.id, accuracy, presentation });
+        console.log(`practice ${items.indexOf(it) + 1}: official ${showPoints(accuracy)} / ${showPoints(presentation)}`);
+        return true;
+      }
+      case 'practiceNew': {
+        items.length = 0;
+        practiceStore.startNew();
+        console.log(`new practice: ${practiceStore.name}`);
+        return true;
+      }
+
       case 'newTournament': {
         if (current && current.phase !== 'done') return false;
         newTournament();
@@ -869,6 +1022,11 @@ async function start() {
     console.log(`new tournament: ${store.name}`);
   }
   console.log(`  record: ${store.dir}`);
+  const practiceLines = practiceStore.read();
+  if (practiceLines.length) {
+    replayPractice(practiceLines);
+    console.log(`  practice: ${practiceStore.name}, ${items.length} performances`);
+  }
   PRIMARY_IP = await detectPrimaryIPv4();
   server.listen(PORT, '0.0.0.0', () => {
     const list = lanCandidates(PRIMARY_IP);

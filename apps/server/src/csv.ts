@@ -2,7 +2,8 @@
 // seat), and each category's ranking. UTF-8 with a byte order mark and CRLF, so Excel opens the
 // Japanese correctly with a double click.
 import {
-  presentationOf, showPoints, type Category, type Frac, type PerformanceScore, type RankRow, type Tenths,
+  diffOf, presentationOf, showDiff, showPoints,
+  type Category, type Frac, type Official, type PerformanceScore, type RankRow, type Sheet, type Tenths,
 } from '@poomsae-scoring/shared';
 import type { SavedSeat } from './store.ts';
 
@@ -15,6 +16,13 @@ const HEAD = {
       'Recorder deduction', 'Final', 'Corrections', 'Scored at'],
     ja: ['カテゴリ', '順', '選手', '所属', 'プムセ', '何番目', '席', '審判', '正確性', 'スピードとパワー', 'リズムとテンポ', '気の表現',
       '表現', 'ホストの手入力', '正確性（パネル）', '表現（パネル）', '記録係の減点', '得点', '訂正回数', '採点の時刻'],
+  },
+  practice: {
+    en: ['No.', 'Athlete', 'Poomsae', 'Person', 'Accuracy', 'Speed and power', 'Rhythm and tempo', 'Expression of energy',
+      'Presentation', 'Official accuracy', 'Official presentation', 'Accuracy difference', 'Presentation difference',
+      'After closing', 'Sent at'],
+    ja: ['回', '選手', 'プムセ', '採点した人', '正確性', 'スピードとパワー', 'リズムとテンポ', '気の表現', '表現',
+      '公式の正確性', '公式の表現', '正確性の差', '表現の差', '締め切り後', '送った時刻'],
   },
   ranking: {
     en: ['Category', 'Place', 'Athlete', 'Affiliation', 'Poomsae 1', 'Poomsae 2', 'Score', 'Decided by', 'Re-performance'],
@@ -87,4 +95,27 @@ export function rankingCsv(lang: CsvLang, cats: { category: Category; rows: Rank
     }
   }
   return csv(rows);
+}
+
+export interface PracticeCsvItem {
+  n: number; athlete: string; poomsae: string; official: Official | null;
+  sent: { judgeName: string; sheet: Sheet; late: boolean; at: string }[];
+}
+
+/** Practice: one row per person per performance, with the official score and the difference. */
+export function practiceCsv(lang: CsvLang, items: PracticeCsvItem[]): string {
+  const rows: (string | number)[][] = [HEAD.practice[lang]];
+  for (const it of items) {
+    for (const s of it.sent) {
+      const d = it.official ? diffOf(s.sheet, it.official) : null;
+      rows.push([
+        it.n, it.athlete, it.poomsae, s.judgeName,
+        tenths(s.sheet.accuracy), ...s.sheet.presentation.map(tenths), tenths(presentationOf(s.sheet)),
+        pts(it.official?.accuracy ?? null), pts(it.official?.presentation ?? null),
+        d ? showDiff(d.accuracy) : '', d ? showDiff(d.presentation) : '',
+        s.late ? WORDS[lang].yes : '', localTime(s.at),
+      ]);
+    }
+  }
+  return '\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

@@ -1,4 +1,4 @@
-// The record on disk: one JSON Lines file per tournament, only ever appended to. Every change the
+// The record on disk: one JSON Lines file per tournament (and one per practice), only ever appended to. Every change the
 // host makes and every scored performance is a line, so the file is at once the history of
 // corrections, what a restart replays to carry on where it stopped, and what the CSV is made from.
 //
@@ -7,7 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import type {
-  Category, JudgeStatus, PanelMethod, PanelSize, Performance, RecorderDeductions, Seat, Settings, Sheet,
+  Category, Frac, JudgeStatus, PanelMethod, PanelSize, Performance, RecorderDeductions, Seat, Settings, Sheet,
 } from '@poomsae-scoring/shared';
 
 export interface SavedSeat { seat: Seat; judgeId: string; judgeName: string; sheet: Sheet; byHost: boolean }
@@ -28,12 +28,21 @@ export type Entry =
 
 export type Line = Entry & { at: string };
 
-export class Store {
+/** A practice's record: the performances scored, what each person sent, and the official scores. */
+export type PracticeEntry =
+  | { t: 'item'; id: string; athlete: string; poomsae: string }
+  | { t: 'psheet'; itemId: string; judgeId: string; judgeName: string; sheet: Sheet; late: boolean }
+  | { t: 'close'; itemId: string }
+  | { t: 'official'; itemId: string; accuracy: Frac; presentation: Frac };
+
+export type Kind = 'tournament' | 'practice';
+
+export class Store<E extends { t: string } = Entry> {
   readonly dir: string;
   file: string;
 
-  constructor(dataDir: string) {
-    this.dir = join(dataDir, 'tournaments');
+  constructor(dataDir: string, private kind: Kind = 'tournament') {
+    this.dir = join(dataDir, kind === 'tournament' ? 'tournaments' : 'practice');
     mkdirSync(this.dir, { recursive: true });
     this.file = this.latest() ?? this.fresh();
   }
@@ -42,7 +51,8 @@ export class Store {
 
   /** The newest tournament file. Names carry the time they were started, so they sort by it. */
   private latest(): string | null {
-    const files = readdirSync(this.dir).filter(f => /^tournament-\d{8}-\d{6}\.jsonl$/.test(f)).sort();
+    const re = new RegExp(`^${this.kind}-\\d{8}-\\d{6}\\.jsonl$`);
+    const files = readdirSync(this.dir).filter(f => re.test(f)).sort();
     return files.length ? join(this.dir, files[files.length - 1]) : null;
   }
 
@@ -52,15 +62,15 @@ export class Store {
     for (let t = Date.now(); ; t += 1000) {
       const d = new Date(t);
       const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-      const file = join(this.dir, `tournament-${stamp}.jsonl`);
+      const file = join(this.dir, `${this.kind}-${stamp}.jsonl`);
       if (!existsSync(file)) return file;
     }
   }
 
   /** Every line written so far. A line cut short by a crash is skipped rather than stopping the replay. */
-  read(): Line[] {
+  read(): (E & { at: string })[] {
     if (!existsSync(this.file)) return [];
-    const out: Line[] = [];
+    const out: (E & { at: string })[] = [];
     for (const raw of readFileSync(this.file, 'utf8').split('\n')) {
       if (!raw.trim()) continue;
       try { out.push(JSON.parse(raw)); } catch { console.warn('record: skipped a damaged line'); }
@@ -68,7 +78,7 @@ export class Store {
     return out;
   }
 
-  append(e: Entry) {
+  append(e: E) {
     appendFileSync(this.file, JSON.stringify({ at: new Date().toISOString(), ...e }) + '\n');
   }
 

@@ -95,3 +95,19 @@ export function itemSpreads(entries: readonly PracticeEntry[]): { itemId: string
     .map(([itemId, list]) => ({ itemId, count: list.length, spread: div(list.reduce(add, ZERO), list.length) }))
     .sort((a, b) => compare(b.spread, a.spread));
 }
+
+/** Everyone's average score for one performance, and how far that average is from the panel. */
+export function meanOf(sheets: readonly Sheet[], official: Official): { accuracy: Frac; presentation: Frac; diff: Diff } | null {
+  if (!sheets.length) return null;
+  const n = sheets.length;
+  const accuracy = div(sheets.reduce((a, s) => add(a, frac(s.accuracy)), ZERO), n);
+  const presentation = div(sheets.reduce((a, s) => add(a, frac(presentationOf(s))), ZERO), n);
+  return { accuracy, presentation, diff: { accuracy: sub(accuracy, official.accuracy), presentation: sub(presentation, official.presentation) } };
+}
+
+/** A stand-in for a name on the shared screen: 0 → A, 25 → Z, 26 → AA. */
+export function letterOf(i: number): string {
+  let s = '';
+  for (let k = i + 1; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + ((k - 1) % 26)) + s;
+  return s;
+}

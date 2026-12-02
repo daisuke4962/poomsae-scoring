@@ -13,7 +13,7 @@ import { useLang, fmt, errorText, type Dict } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
 import { PerformanceCard } from './Running';
 import { CategoriesCard, TournamentCard } from './Tournament';
-import { PracticeCard, PracticeRecordCard, PracticeSummaryCard } from './Practice';
+import { PracticeCard, PracticeDisplayCard, PracticeRecordCard, PracticeSummaryCard } from './Practice';
 import '../src/styles.css';
 
 function App() {
@@ -74,6 +74,7 @@ function App() {
           <div className="col">
             <Join t={t} view={view} send={send} />
             <Judges t={t} judges={view.judges} approve={(judgeId, ok) => send({ type: 'approve', judgeId, ok })} />
+            <PracticeDisplayCard t={t} view={view} send={send} />
             <PracticeRecordCard t={t} view={view} send={send} />
           </div>
           <div className="col">

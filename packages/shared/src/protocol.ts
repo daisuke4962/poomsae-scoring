@@ -10,7 +10,7 @@ import type { Video } from './youtube.ts';
 import type { Diff, JudgeSummary, Official } from './practice.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -171,7 +171,15 @@ export interface PracticeItemView {
   rows: PracticeRow[];                         // everyone's scores, once closed
 }
 
+/**
+ * Practice on the results screen, for everyone in the room to learn from. Off unless the host turns it on.
+ * anonymous: people show as A, B, C … instead of their names
+ * showing:   the performance being scored, or everyone's leaning so far
+ */
+export interface PracticeDisplay { on: boolean; anonymous: boolean; showing: 'item' | 'summary' }
+
 export interface PracticeView {
+  display: PracticeDisplay;
   record: string;                              // the file this practice is written to
   items: PracticeItemView[];                   // oldest first; the last is the one being scored
   summary: JudgeSummary[];
@@ -214,8 +222,22 @@ export interface JudgeView {
   sent: Sheet | null;                                       // what the server holds from this judge
 }
 
+/** Practice as the results screen shows it. Scores appear only once the official score is in. */
+export interface PracticeDisplayView {
+  showing: 'item' | 'summary';
+  item: {
+    n: number; athlete: string; poomsae: string; state: PracticeState;
+    sentCount: number; total: number;
+    official: Official | null;
+    rows: { name: string; sheet: Sheet; late: boolean; diff: Diff }[];          // closest to the panel first
+    mean: { accuracy: Frac; presentation: Frac; diff: Diff } | null;           // of everyone who sent
+  } | null;
+  summary: { name: string; count: number; accuracy: Frac; presentation: Frac; spread: Frac }[];
+}
+
 export interface DisplayView {
   tournament: string;
+  practice: PracticeDisplayView | null;        // in practice, when the host shows it
   performance: (Performance & { phase: Phase; seats: Seat[]; sentCount: number; timing: Timing }) | null;
   result: ResultView | null;
   ranking: { category: string; poomsae: string[]; rows: RankRow[] } | null;
@@ -269,7 +291,8 @@ export type ClientMessage =
   | { type: 'practiceOpen'; athlete: string; poomsae: string }
   | { type: 'practiceClose' }
   | { type: 'practiceOfficial'; itemId: string; accuracy: string; presentation: string }   // as typed
-  | { type: 'practiceNew' };
+  | { type: 'practiceNew' }
+  | { type: 'practiceDisplay'; display: Partial<PracticeDisplay> };
 
 export type ErrorCode =
   | 'protocol'        // the page is older or newer than the server

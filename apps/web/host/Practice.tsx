@@ -227,3 +227,31 @@ export function PracticeRecordCard({ t, view, send }: { t: Dict; view: HostView;
     </section>
   );
 }
+
+/** Whether practice goes up on the results screen, with or without names, and which part. */
+export function PracticeDisplayCard({ t, view, send }: { t: Dict; view: HostView; send: Send }) {
+  const d = view.practice.display;
+  const set = (display: Partial<HostView['practice']['display']>) => send({ type: 'practiceDisplay', display });
+  return (
+    <section className="card">
+      <h2>{t.pdCard}</h2>
+      <label className="check-row">
+        <input type="checkbox" checked={d.on} onChange={e => set({ on: e.target.checked })} />
+        {t.pdOn}
+      </label>
+      {d.on && (
+        <>
+          <label className="check-row">
+            <input type="checkbox" checked={d.anonymous} onChange={e => set({ anonymous: e.target.checked })} />
+            {t.pdAnonymous}
+          </label>
+          <div className="seg">
+            <button aria-pressed={d.showing === 'item'} onClick={() => set({ showing: 'item' })}>{t.pdItem}</button>
+            <button aria-pressed={d.showing === 'summary'} onClick={() => set({ showing: 'summary' })}>{t.pdSummary}</button>
+          </div>
+          <span className="muted small">{t.pdNote}</span>
+        </>
+      )}
+    </section>
+  );
+}

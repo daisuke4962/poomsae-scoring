@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { frac, showPoints, type Sheet } from './score.ts';
 import {
-  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX, diffOf, itemSpreads, parseOfficial, showDiff, summarize,
+  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX, diffOf, itemSpreads, letterOf, meanOf, parseOfficial, showDiff, summarize,
   type PracticeEntry,
 } from './practice.ts';
 
@@ -56,4 +56,18 @@ test('sums up each person, closest to the panel first', () => {
   const items = itemSpreads(entries);
   assert.deepEqual(items.map(i => i.itemId), ['p1', 'p2']);
   assert.equal(showPoints(items[0].spread), '0.550');
+});
+
+test('averages everyone who sent and compares the average with the panel', () => {
+  const official = { accuracy: parseOfficial('2.37', 40)!, presentation: parseOfficial('4.93', 60)! };
+  const m = meanOf([sheet(25, 16, 17, 17), sheet(23, 16, 16, 16), sheet(24, 17, 17, 17)], official)!;
+  assert.equal(showPoints(m.accuracy), '2.400');
+  assert.equal(showPoints(m.presentation), '4.967');            // (5.0 + 4.8 + 5.1) / 3
+  assert.equal(showDiff(m.diff.accuracy), '+0.030');
+  assert.equal(showDiff(m.diff.presentation), '+0.037');
+  assert.equal(meanOf([], official), null);
+});
+
+test('names people A, B, C … on the shared screen', () => {
+  assert.deepEqual([0, 1, 25, 26, 27, 51, 52].map(letterOf), ['A', 'B', 'Z', 'AA', 'AB', 'AZ', 'BA']);
 });

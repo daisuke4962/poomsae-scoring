@@ -201,3 +201,11 @@ table.videos td.grow-cell{width:100%}
 .open-form{border-top:1px solid var(--line);padding-top:12px}
 ul.plain{list-style:none;padding:0;margin:4px 0 12px;display:flex;flex-direction:column;gap:4px}
 table.compare td:first-child{color:var(--muted,#8a96ab)}
+
+/* ---- results display: practice ---- */
+.display-official{display:flex;gap:3vw;align-items:baseline;font-size:4.2vh;font-variant-numeric:tabular-nums}
+.display-official b{font-size:6vh;font-weight:800}
+.display-closed{font-size:9vh;font-weight:800;color:var(--warn)}
+.display-note{font-size:2.2vh;color:var(--muted);max-width:80vw;text-align:center}
+.display-rank .late{font-size:.5em;color:var(--warn)}
+.display-rank tfoot td{border-top:2px solid var(--line);border-bottom:none;font-weight:800;color:#fff}

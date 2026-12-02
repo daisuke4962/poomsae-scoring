@@ -226,6 +226,17 @@ const en = {
   practiceMySummary: 'So far, over {n} compared:',
   errBadOfficial: 'Type the official score as a number such as 2.37 (accuracy up to 4.0, presentation up to 6.0).',
   csvLang: 'en',
+  pdCard: 'Results screen',
+  pdOn: 'Show practice on the results screen',
+  pdAnonymous: 'Hide names (A, B, C …)',
+  pdItem: 'This performance',
+  pdSummary: 'Summary',
+  pdNote: 'Scores show only after the official score is in, so nobody is swayed while scoring.',
+  pdScoring: 'Scoring… {n} / {total}',
+  pdClosed: 'Closed',
+  pdWaitingOfficial: 'Waiting for the official score',
+  pdMean: 'Average',
+  pdLean: 'Leaning',
   helpButton: 'How to use',
   help: [
     { title: 'Before the day', steps: [
@@ -261,6 +272,7 @@ const en = {
       'Watch the official stream (or the TV). When a performance starts, type the athlete if you like and press Open scoring.',
       'Press Close before the official score shows. A score sent after that is kept but marked.',
       'Type in the official accuracy and presentation as the stream shows them. Each person sees how far off they were; the summary shows everyone.',
+      'To let the room learn from it, turn on Show practice on the results screen (Hide names if you like). Scores appear there only after the official score is in; switch to Summary between performances.',
       'Practice (CSV) takes it home. Practice is kept apart from the tournament.',
     ] },
     { title: 'Afterwards', steps: [
@@ -509,6 +521,17 @@ const ja: Dict = {
   practiceMySummary: 'これまで {n} 演技を比べて：',
   errBadOfficial: '公式の点は 2.37 のような数で入れてください（正確性は 4.0 まで、表現は 6.0 まで）。',
   csvLang: 'ja',
+  pdCard: '結果画面',
+  pdOn: '練習を結果画面に表示',
+  pdAnonymous: '名前を隠す（A・B・C…）',
+  pdItem: 'この演技',
+  pdSummary: 'まとめ',
+  pdNote: '点は公式の点を入れてから出ます。採点中に他の人の点に引っ張られないように。',
+  pdScoring: '採点中… 送信 {n} / {total}',
+  pdClosed: '締め切り',
+  pdWaitingOfficial: '公式の点を待っています',
+  pdMean: '平均',
+  pdLean: '傾向',
   helpButton: '使い方',
   help: [
     { title: '前日までに', steps: [
@@ -544,6 +567,7 @@ const ja: Dict = {
       '公式の中継（またはテレビ）を見る。演技が始まったら、選手名を入れて（任意）「採点開始」。',
       '公式の点が出る前に「締め切り」。そのあと送られた点は残るが印が付く。',
       '中継に出た公式の正確性と表現を入れる。各自の画面に差が出て、まとめに全員の傾向が出る。',
+      'みんなの勉強に使うなら「練習を結果画面に表示」をオン（名前を隠すこともできる）。点は公式の点を入れてから出る。演技の合間は「まとめ」に切り替えられる。',
       '「練習の記録（CSV）」で持ち帰れる。練習の記録は大会とは別に残る。',
     ] },
     { title: '終わったら', steps: [

@@ -21,13 +21,13 @@ import { practiceCsv, rankingCsv, resultsCsv, type CsvLang } from './csv.ts';
 import {
   PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
   droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
-  showPoints, slotsFor, videoOf, diffOf, itemSpreads, parseOfficial, summarize,
+  showPoints, slotsFor, videoOf, diffOf, itemSpreads, letterOf, meanOf, parseOfficial, spreadOf, summarize, compare,
   OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX,
   type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
   type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
   type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
   type Sheet, type Showing, type SlotDetail, type TunnelInfo,
-  type Mode, type Official, type PracticeEntry, type PracticeView,
+  type Mode, type Official, type PracticeDisplay, type PracticeDisplayView, type PracticeEntry, type PracticeView,
 } from '@poomsae-scoring/shared';
 
 const PORT = Number(process.env.PORT || 8788);
@@ -120,6 +120,8 @@ interface PracticeItem {
 }
 const items: PracticeItem[] = [];
 const currentItem = (): PracticeItem | null => items[items.length - 1] ?? null;
+// Off at every start, like the mode: whether practice goes up on the results screen is the host's call each time.
+let practiceDisplay: PracticeDisplay = { on: false, anonymous: false, showing: 'item' };
 
 function practiceEntries(): PracticeEntry[] {
   return items.flatMap(it => (it.official
@@ -130,6 +132,7 @@ function practiceEntries(): PracticeEntry[] {
 function practiceView(): PracticeView {
   const entries = practiceEntries();
   return {
+    display: practiceDisplay,
     record: practiceStore.name,
     items: items.map((it, i) => ({
       id: it.id, n: i + 1, athlete: it.athlete, poomsae: it.poomsae, state: it.closed ? 'closed' : 'open', official: it.official,
@@ -143,6 +146,36 @@ function practiceView(): PracticeView {
     })),
     summary: summarize(entries),
     spreads: itemSpreads(entries),
+  };
+}
+
+/** Practice on the results screen. Nobody's score shows until the official one is in. */
+function practiceDisplayView(): PracticeDisplayView | null {
+  if (!practiceDisplay.on) return null;
+  // As A, B, C … the letters follow who first sent in this practice, so they stay put all along.
+  const order: string[] = [];
+  for (const it of items) for (const id of it.sent.keys()) if (!order.includes(id)) order.push(id);
+  const nameOf = (id: string, name: string) => (practiceDisplay.anonymous ? letterOf(order.indexOf(id)) : name);
+  const it = currentItem();
+  const rows = it?.official
+    ? [...it.sent].map(([id, x]) => ({ name: nameOf(id, x.judgeName), sheet: x.sheet, late: x.late, diff: diffOf(x.sheet, it.official!) }))
+      .sort((a, b) => compare(spreadOf(a.diff), spreadOf(b.diff)) || a.name.localeCompare(b.name))
+    : [];
+  // Taking part: approved and here, or already sent.
+  const here = new Set([...judges.values()].filter(j => j.status === 'approved' && j.ws).map(j => j.id));
+  for (const id of it?.sent.keys() ?? []) here.add(id);
+  return {
+    showing: practiceDisplay.showing,
+    item: it && {
+      n: items.length, athlete: it.athlete, poomsae: it.poomsae, state: it.closed ? 'closed' : 'open',
+      sentCount: it.sent.size, total: here.size,
+      official: it.official,
+      rows,
+      mean: it.official ? meanOf([...it.sent.values()].map(x => x.sheet), it.official) : null,
+    },
+    summary: summarize(practiceEntries()).map(x => ({
+      name: nameOf(x.judgeId, x.judgeName), count: x.count, accuracy: x.accuracy, presentation: x.presentation, spread: x.spread,
+    })),
   };
 }
 
@@ -308,14 +341,15 @@ function judgeView(j: Judge): JudgeView {
 }
 
 function displayView(): DisplayView {
-  if (mode === 'practice') return { tournament: settings.name, performance: null, result: null, ranking: null };
+  if (mode === 'practice') return { tournament: settings.name, practice: practiceDisplayView(), performance: null, result: null, ranking: null };
   const sh = showing;
   const cat = sh.kind === 'ranking' ? categories.find(c => c.id === sh.categoryId) : undefined;
   if (cat) {
-    return { tournament: settings.name, performance: null, result: null, ranking: { category: cat.name, poomsae: cat.poomsae, rows: rankingOf(cat) } };
+    return { tournament: settings.name, practice: null, performance: null, result: null, ranking: { category: cat.name, poomsae: cat.poomsae, rows: rankingOf(cat) } };
   }
   return {
     tournament: settings.name,
+    practice: null,
     performance: current && { ...current.p, phase: current.phase, seats: current.seats, sentCount: current.sent.size, timing: timingOf(current) },
     result: current?.result ?? null,
     ranking: null,
@@ -953,6 +987,7 @@ wss.on('connection', (ws, req) => {
         if (last) closeItem(last);
         const it: PracticeItem = { id: newId(), athlete: clean(msg.athlete, 60), poomsae: clean(msg.poomsae, 40), closed: false, official: null, sent: new Map() };
         items.push(it);
+        practiceDisplay = { ...practiceDisplay, showing: 'item' };
         practiceStore.append({ t: 'item', id: it.id, athlete: it.athlete, poomsae: it.poomsae });
         console.log(`practice ${items.length}: open${it.athlete ? ` (${it.athlete})` : ''}`);
         return true;
@@ -979,8 +1014,18 @@ wss.on('connection', (ws, req) => {
       }
       case 'practiceNew': {
         items.length = 0;
+        practiceDisplay = { ...practiceDisplay, showing: 'item' };
         practiceStore.startNew();
         console.log(`new practice: ${practiceStore.name}`);
+        return true;
+      }
+      case 'practiceDisplay': {
+        const d = msg.display ?? {};
+        practiceDisplay = {
+          on: typeof d.on === 'boolean' ? d.on : practiceDisplay.on,
+          anonymous: typeof d.anonymous === 'boolean' ? d.anonymous : practiceDisplay.anonymous,
+          showing: d.showing === 'item' || d.showing === 'summary' ? d.showing : practiceDisplay.showing,
+        };
         return true;
       }
 

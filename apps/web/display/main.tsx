@@ -3,7 +3,7 @@
 // enough to read across a hall. Read-only; opens on the host PC.
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PROTOCOL_VERSION, type DisplayView } from '@poomsae-scoring/shared';
+import { PROTOCOL_VERSION, presentationOf, showDiff, type DisplayView, type Frac, type PracticeDisplayView } from '@poomsae-scoring/shared';
 import { Socket } from '../src/ws';
 import { useLang, fmt, type Dict } from '../src/i18n';
 import { tenths, points, partLabel } from '../src/format';
@@ -23,7 +23,8 @@ function App() {
   return (
     <div className="display">
       {view?.tournament && <div className="display-event">{view.tournament}</div>}
-      {view?.ranking ? <Ranking t={t} ranking={view.ranking} /> : <Performance t={t} view={view} />}
+      {view?.practice ? <Practice t={t} pd={view.practice} />
+        : view?.ranking ? <Ranking t={t} ranking={view.ranking} /> : <Performance t={t} view={view} />}
     </div>
   );
 }
@@ -101,6 +102,102 @@ function Ranking({ t, ranking }: { t: Dict; ranking: NonNullable<DisplayView['ra
           ))}
         </tbody>
       </table>
+    </>
+  );
+}
+
+// The type shrinks as the list grows, so everyone fits on the screen.
+const fit = (rows: number) => {
+  const size = Math.max(1.8, Math.min(5.5, 60 / (rows + 3)));
+  return { fontSize: `min(${size}vh, ${(size * 0.5).toFixed(2)}vw)` };
+};
+
+/** Practice: the performance being scored, then everyone against the official score; or the summary. */
+function Practice({ t, pd }: { t: Dict; pd: PracticeDisplayView }) {
+  const lean = (f: Frac) => (f.n > 0 ? t.looser : f.n < 0 ? t.stricter : t.same);
+  if (pd.showing === 'summary') {
+    return (
+      <>
+        <div className="display-head"><div className="display-athlete">{t.summaryTitle}</div></div>
+        {pd.summary.length === 0 ? <div className="display-wait">{t.noneYet}</div> : (
+          <>
+            <table className="display-rank" style={fit(pd.summary.length)}>
+              <thead>
+                <tr><th className="left">{t.person}</th><th>{t.summaryCount}</th><th>{t.accuracy}</th><th>{t.presentation}</th><th>{t.summarySpread}</th></tr>
+              </thead>
+              <tbody>
+                {pd.summary.map((r, i) => (
+                  <tr key={i}>
+                    <td className="left">{r.name}</td>
+                    <td className="sub">{r.count}</td>
+                    <td>{showDiff(r.accuracy)} <span className="aff">{lean(r.accuracy)}</span></td>
+                    <td>{showDiff(r.presentation)} <span className="aff">{lean(r.presentation)}</span></td>
+                    <td className="total">{points(r.spread)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="display-note">{t.summaryNote}</div>
+          </>
+        )}
+      </>
+    );
+  }
+  const it = pd.item;
+  if (!it) return <div className="display-wait">{t.practiceWaiting}</div>;
+  const head = (
+    <div className="display-head">
+      <div className="display-cat">{fmt(t.practiceItem, { n: it.n })}{it.poomsae && ` · ${it.poomsae}`}</div>
+      {it.athlete && <div className="display-athlete">{it.athlete}</div>}
+    </div>
+  );
+  if (!it.official) {
+    return (
+      <>
+        {head}
+        {it.state === 'open'
+          ? <div className="display-wait">{fmt(t.pdScoring, { n: it.sentCount, total: it.total })}</div>
+          : <><div className="display-closed">{t.pdClosed}</div><div className="display-wait">{t.pdWaitingOfficial}</div></>}
+      </>
+    );
+  }
+  return (
+    <>
+      {head}
+      <div className="display-official">
+        <span className="muted">{t.officialTitle}</span>
+        <span>{t.accuracy} <b>{points(it.official.accuracy)}</b></span>
+        <span>{t.presentation} <b>{points(it.official.presentation)}</b></span>
+      </div>
+      {it.rows.length > 0 && (
+        <table className="display-rank" style={fit(it.rows.length + 1)}>
+          <thead>
+            <tr><th className="left">{t.person}</th><th>{t.accuracy}</th><th>{t.presentation}</th><th>{t.diffAccuracy}</th><th>{t.diffPresentation}</th></tr>
+          </thead>
+          <tbody>
+            {it.rows.map((r, i) => (
+              <tr key={i}>
+                <td className="left">{r.name}{r.late && <span className="late"> {t.late}</span>}</td>
+                <td className="sub">{tenths(r.sheet.accuracy)}</td>
+                <td className="sub">{tenths(presentationOf(r.sheet))}</td>
+                <td className="total">{showDiff(r.diff.accuracy)}</td>
+                <td className="total">{showDiff(r.diff.presentation)}</td>
+              </tr>
+            ))}
+          </tbody>
+          {it.mean && (
+            <tfoot>
+              <tr>
+                <td className="left">{t.pdMean}</td>
+                <td className="sub">{points(it.mean.accuracy)}</td>
+                <td className="sub">{points(it.mean.presentation)}</td>
+                <td className="total">{showDiff(it.mean.diff.accuracy)}</td>
+                <td className="total">{showDiff(it.mean.diff.presentation)}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      )}
     </>
   );
 }

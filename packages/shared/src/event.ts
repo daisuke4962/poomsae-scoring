@@ -13,6 +13,11 @@ export interface Settings {
   combine: Combine;                            // how a category's poomsae are put together
   timeLimit: number;                           // seconds from Shi-jak to Ba-ro; beyond it the recorder takes 0.3
   playback: Playback;                          // online: who starts each performance's video
+  /**
+   * A YouTube live stream of the whole event ('' for none). While set, every approved judge watches it
+   * at the top of their phone, in the tournament and in practice, and the performances' own videos are not used.
+   */
+  live: string;
 }
 
 /**
@@ -22,7 +27,7 @@ export interface Settings {
  */
 export type Playback = 'host' | 'self';
 
-export const DEFAULT_SETTINGS: Settings = { name: '', threeJudge: 'mean', combine: 'average', timeLimit: 90, playback: 'host' };
+export const DEFAULT_SETTINGS: Settings = { name: '', threeJudge: 'mean', combine: 'average', timeLimit: 90, playback: 'host', live: '' };
 
 /**
  * byAthlete: each athlete performs all the category's poomsae in a row (A1 A2 B1 B2 ...)

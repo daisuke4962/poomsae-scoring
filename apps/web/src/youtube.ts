@@ -64,6 +64,8 @@ export class YouTubeClip {
   onPlaying: () => void = () => {};
   /** Called when the video reaches its end. */
   onEnded: () => void = () => {};
+  /** Called when YouTube will not play it: 101, 150 or 153 when its owner does not allow it inside other pages. */
+  onError: (code: number) => void = () => {};
 
   constructor(private host: HTMLElement) {
     this.holder = document.createElement('div');
@@ -87,6 +89,7 @@ export class YouTubeClip {
             if (e.data === PLAYING && !this.preparing) { this.setShield(true); this.onPlaying(); }
             if (e.data === ENDED) this.onEnded();
           },
+          onError: (e: { data: number }) => this.onError(e.data),
         },
       });
     }));
@@ -135,6 +138,26 @@ export class YouTubeClip {
     p.mute();
     p.playVideo();
     if (await this.playingWithin(1500)) return 'muted';
+    this.setShield(false);
+    return 'blocked';
+  }
+
+  /**
+   * A live stream, from where it is now (loading it again is how to catch up after falling behind).
+   * With sound if the phone allows it, otherwise muted, otherwise the shield comes off as in play().
+   */
+  async live(videoId: string): Promise<PlayOutcome> {
+    await this.init();
+    const p = this.player!;
+    this.videoId = videoId;
+    this.setShield(true);
+    p.unMute();
+    p.loadVideoById({ videoId });
+    p.playVideo();
+    if (await this.playingWithin(5000)) return 'sound';
+    p.mute();
+    p.playVideo();
+    if (await this.playingWithin(2000)) return 'muted';
     this.setShield(false);
     return 'blocked';
   }

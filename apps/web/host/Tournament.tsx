@@ -47,7 +47,7 @@ export function TournamentCard({ t, settings, record, busy, send }: { t: Dict; s
           <button disabled={busy} aria-pressed={settings.playback === 'host'} onClick={() => set({ playback: 'host' })}>{t.playbackHost}</button>
           <button disabled={busy} aria-pressed={settings.playback === 'self'} onClick={() => set({ playback: 'self' })}>{t.playbackSelf}</button>
         </div>
-        <span className="small">{settings.playback === 'host' ? t.playbackHostNote : t.playbackSelfNote}</span>
+        <span className="small">{settings.live ? t.playbackLiveNote : settings.playback === 'host' ? t.playbackHostNote : t.playbackSelfNote}</span>
       </div>
       <div className="record">
         <span className="muted small">{fmt(t.recordFile, { file: record })}</span>

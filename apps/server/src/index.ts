@@ -311,6 +311,7 @@ async function hostView(): Promise<HostView> {
     categories: categories.map(categoryView),
     performance: current && {
       ...current.p,
+      video: settings.live ? null : current.p.video,
       phase: current.phase,
       seats: current.seats,
       readySeats: current.seats.filter(s => current!.ready.has(s)),
@@ -332,7 +333,9 @@ function judgeView(j: Judge): JudgeView {
     me: { id: j.id, name: j.name, affiliation: j.affiliation, status: j.status },
     seat: seatNow ?? panelSeat,
     performance: current && seatNow && mode === 'tournament'
-      ? { ...current.p, phase: current.phase, playback: settings.playback, startedAt: current.startedAt } : null,
+      ? { ...current.p, video: settings.live ? null : current.p.video, phase: current.phase, playback: settings.playback, startedAt: current.startedAt } : null,
+    // A live stream replaces the performances' own videos.
+    live: j.status === 'approved' && settings.live ? videoOf(settings.live) : null,
     ready: !!(current && seatNow && current.ready.has(seatNow)),
     sent: sent ? sent.sheet : null,
     serverNow: Date.now(),
@@ -460,6 +463,10 @@ function settingsFrom(v: Partial<Settings> | undefined): Settings {
   if (v.combine === 'average' || v.combine === 'sum') next.combine = v.combine;
   if (Number.isFinite(v.timeLimit)) next.timeLimit = Math.min(600, Math.max(10, Math.round(Number(v.timeLimit))));
   if (v.playback === 'host' || v.playback === 'self') next.playback = v.playback;
+  if (typeof v.live === 'string') {
+    const link = clean(v.live, 300);
+    if (link === '' || videoOf(link)) next.live = link;
+  }
   return next;
 }
 
@@ -550,7 +557,7 @@ function newTournament() {
   current = null;
   showing = { kind: 'performance' };
   panel = { size: panel.size, judgeIds: Array(panel.size).fill(null) };
-  settings = { ...settings, name: '' };          // the way of scoring carries over; the name does not
+  settings = { ...settings, name: '', live: '' };   // the way of scoring carries over; the name and the stream do not
   SESSION = newSession();
   addressCache = null;
   store.startNew();

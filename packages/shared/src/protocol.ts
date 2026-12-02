@@ -10,7 +10,7 @@ import type { Video } from './youtube.ts';
 import type { Diff, JudgeSummary, Official } from './practice.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -207,6 +207,8 @@ export interface JudgeView {
   me: { id: string; name: string; affiliation: string; status: JudgeStatus };
   seat: Seat | null;
   performance: (Performance & { phase: Phase; playback: Playback; startedAt: number | null }) | null;   // only when this judge sits on the panel
+  /** The event's live stream, for approved judges. */
+  live: Video | null;
   /** The host PC's clock when this view was sent, so a phone can tell how far into the video Shi-jak was. */
   serverNow: number;
   /** In practice: the performance being scored, what this person sent, and how it compares. */

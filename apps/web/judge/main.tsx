@@ -14,6 +14,7 @@ import { LangSelect } from '../src/LangSelect';
 import { deviceKey } from '../src/deviceKey';
 import { tenths, partLabel } from '../src/format';
 import { VideoPane, type VideoStatus } from '../src/VideoPane';
+import { LivePane } from '../src/LivePane';
 import { keepScreenOn } from '../src/wakeLock';
 import '../src/styles.css';
 
@@ -230,6 +231,7 @@ function App() {
       {bar}
       <div className="pane">
         {error && <div className="msg err">{error}</div>}
+        {view?.live && view.me.status === 'approved' && <LivePane t={t} video={view.live} />}
         {perf?.video && perf.phase !== 'done' && view?.me.status === 'approved' && (
           <VideoPane t={t} performanceId={perf.id} video={perf.video} phase={perf.phase}
             starts={perf.playback === 'host' ? 'auto' : 'button'} startedAt={perf.startedAt} skew={skew} onStatus={setVideoStatus} />

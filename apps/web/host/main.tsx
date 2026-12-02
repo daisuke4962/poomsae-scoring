@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  PROTOCOL_VERSION, PANEL_SIZES,
+  PROTOCOL_VERSION, PANEL_SIZES, videoOf,
   type ClientMessage, type HostView, type JudgeInfo, type PanelSize,
 } from '@poomsae-scoring/shared';
 import { Socket } from '../src/ws';
@@ -163,7 +163,29 @@ function Join({ t, view, send }: { t: Dict; view: HostView; send: (m: ClientMess
           )}
         </>
       )}
+      <LiveLink t={t} view={view} send={send} />
     </section>
+  );
+}
+
+/** The event's YouTube live stream, shown on every approved judge's phone. */
+function LiveLink({ t, view, send }: { t: Dict; view: HostView; send: (m: ClientMessage) => void }) {
+  const cur = view.settings.live;
+  const [text, setText] = useState(cur);
+  useEffect(() => setText(cur), [cur]);
+  const typed = text.trim();
+  const ok = typed === '' || !!videoOf(typed);
+  return (
+    <form className="form live-link" onSubmit={e => { e.preventDefault(); if (ok && typed !== cur) send({ type: 'settings', settings: { live: typed } }); }}>
+      <label className="lbl">{t.liveTitle}
+        <input className={'field' + (ok ? '' : ' bad')} value={text} placeholder="https://www.youtube.com/live/…" onChange={e => setText(e.target.value)} />
+      </label>
+      <span className="muted small">{cur ? t.liveOnNote : t.liveHint}</span>
+      <div className="row">
+        <button className="btn sm primary" type="submit" disabled={!ok || typed === cur}>{t.liveSave}</button>
+        {cur && <button className="btn sm" type="button" onClick={() => send({ type: 'settings', settings: { live: '' } })}>{t.liveClear}</button>}
+      </div>
+    </form>
   );
 }
 

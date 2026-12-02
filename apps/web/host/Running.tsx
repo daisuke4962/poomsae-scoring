@@ -32,7 +32,7 @@ export function PerformanceCard({ t, view, category, send }: { t: Dict; view: Ho
       {p.video && p.phase !== 'done' && (
         <VideoPane t={t} performanceId={p.id} video={p.video} phase={p.phase} starts="auto" startedAt={p.timing.startedAt} skew={0} />
       )}
-      {view.online && !p.video && p.phase !== 'done' && <p className="msg info">{t.noVideo}</p>}
+      {view.online && !p.video && !view.settings.live && p.phase !== 'done' && <p className="msg info">{t.noVideo}</p>}
       {p.phase !== 'done' && (
         <div className="seat-chips">
           {p.seats.map(s => {

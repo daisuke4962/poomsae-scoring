@@ -1,21 +1,25 @@
 // The host PC's server. Serves the judges' scoring page over the venue's router, keeps the judges,
-// the panel and the performance in hand, and adds up the scores once the whole panel has sent.
+// the panel, the categories and the performance in hand, adds up the scores once the whole panel has
+// sent, and ranks each category.
 //
 // Kept in memory for now. The record on disk (corrections, resuming after a restart, CSV) comes later.
 import express from 'express';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { detectPrimaryIPv4, isLoopback, lanCandidates } from './net.ts';
 import {
-  PROTOCOL_VERSION, droppedIndices, isValidSheet, methodFor, presentationOf, scorePerformance, seatsFor, showPoints,
-  PANEL_SIZES,
-  type ClientMessage, type DisplayView, type ErrorCode, type HostView, type JoinAddress, type JudgeInfo, type JudgeStatus,
-  type JudgeView, type PanelSize, type Performance, type Phase, type ResultView, type Seat, type ServerMessage, type Sheet,
+  PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
+  droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
+  showPoints, slotsFor,
+  type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
+  type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
+  type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
+  type Sheet, type Showing,
 } from '@poomsae-scoring/shared';
 
 const PORT = Number(process.env.PORT || 8788);
@@ -47,18 +51,33 @@ const judgeByKey = new Map<string, string>();
 
 let panel: { size: PanelSize; judgeIds: (string | null)[] } = { size: 5, judgeIds: Array(5).fill(null) };
 
+let settings: Settings = { ...DEFAULT_SETTINGS };
+const categories: Category[] = [];
+
 interface Sent { sheet: Sheet; judgeId: string; submitId: string; byHost: boolean }
+
+/** A performance from the moment it is called. Once every seat has sent, it is also kept in `done`. */
 interface Current {
   p: Performance;
   phase: Phase;
   seats: Seat[];
-  judgeAt: Map<Seat, string>;                  // the panel as it stood when the athlete was announced
+  judgeAt: Map<Seat, string>;                  // the panel as it stood when the athlete was called
+  method: PanelMethod;
   ready: Set<Seat>;
   sent: Map<Seat, Sent>;
+  startedAt: number | null;
+  endedAt: number | null;
+  recorder: RecorderDeductions;
   result: ResultView | null;
+  score: PerformanceScore | null;
 }
 let current: Current | null = null;
-const history: { performance: Performance; result: ResultView }[] = [];
+
+/** Scored performances, by category and slot ("categoryId/slot"). */
+const done = new Map<string, Current>();
+const doneKey = (categoryId: string, slot: string) => `${categoryId}/${slot}`;
+
+let showing: Showing = { kind: 'performance' };
 
 const hosts = new Set<WebSocket>();
 const displays = new Set<WebSocket>();
@@ -84,6 +103,39 @@ async function joinAddresses(): Promise<JoinAddress[]> {
 const judgeInfo = (j: Judge): JudgeInfo =>
   ({ id: j.id, name: j.name, affiliation: j.affiliation, status: j.status, connected: !!j.ws });
 
+const started = (c: Category) =>
+  current?.p.categoryId === c.id || [...done.keys()].some(k => k.startsWith(`${c.id}/`));
+
+function scoresOf(c: Category): Map<string, PerformanceScore> {
+  const m = new Map<string, PerformanceScore>();
+  for (const [k, d] of done) if (k.startsWith(`${c.id}/`) && d.score) m.set(d.p.slot, d.score);
+  return m;
+}
+
+const rankingOf = (c: Category) => rankCategory(c, scoresOf(c), settings.combine);
+
+function categoryView(c: Category): CategoryView {
+  const byId = new Map(c.athletes.map(a => [a.id, a]));
+  return {
+    ...c,
+    started: started(c),
+    slots: slotsFor(c).map(sl => {
+      const d = done.get(doneKey(c.id, sl.key));
+      const isCurrent = current?.p.categoryId === c.id && current.p.slot === sl.key && current.phase !== 'done';
+      return {
+        ...sl,
+        athlete: byId.get(sl.athleteId)?.name ?? '?',
+        affiliation: byId.get(sl.athleteId)?.affiliation ?? '',
+        state: isCurrent ? 'current' : d ? 'done' : 'waiting',
+        final: d?.result?.final ?? null,
+      };
+    }),
+    ranking: rankingOf(c),
+  };
+}
+
+const timingOf = (c: Current) => ({ startedAt: c.startedAt, endedAt: c.endedAt, limit: settings.timeLimit });
+
 async function hostView(): Promise<HostView> {
   return {
     appVersion: APP_VERSION,
@@ -91,15 +143,19 @@ async function hostView(): Promise<HostView> {
     addresses: await joinAddresses(),
     judges: [...judges.values()].map(judgeInfo),
     panel: { size: panel.size, seats: seatsFor(panel.size).map((seat, i) => ({ seat, judgeId: panel.judgeIds[i] ?? null })) },
+    settings,
+    categories: categories.map(categoryView),
     performance: current && {
       ...current.p,
       phase: current.phase,
       seats: current.seats,
       readySeats: current.seats.filter(s => current!.ready.has(s)),
       sentSeats: current.seats.filter(s => current!.sent.has(s)),
+      timing: timingOf(current),
+      recorder: current.recorder,
       result: current.result,
     },
-    history,
+    showing,
   };
 }
 
@@ -117,9 +173,16 @@ function judgeView(j: Judge): JudgeView {
 }
 
 function displayView(): DisplayView {
+  const sh = showing;
+  const cat = sh.kind === 'ranking' ? categories.find(c => c.id === sh.categoryId) : undefined;
+  if (cat) {
+    return { tournament: settings.name, performance: null, result: null, ranking: { category: cat.name, poomsae: cat.poomsae, rows: rankingOf(cat) } };
+  }
   return {
-    performance: current && { ...current.p, phase: current.phase, seats: current.seats, sentCount: current.sent.size },
+    tournament: settings.name,
+    performance: current && { ...current.p, phase: current.phase, seats: current.seats, sentCount: current.sent.size, timing: timingOf(current) },
     result: current?.result ?? null,
+    ranking: null,
   };
 }
 
@@ -138,15 +201,23 @@ async function pushAll() {
 
 // ---------- scoring ----------
 
-function finish(c: Current) {
-  const method = methodFor(c.seats.length);
+/** Over the time limit: the recorder's −0.3 for time is ticked, and the host can untick it. */
+function stopTimer(c: Current) {
+  if (c.startedAt === null || c.endedAt !== null) return;
+  c.endedAt = Date.now();
+  if (c.endedAt - c.startedAt > settings.timeLimit * 1000) c.recorder = { ...c.recorder, time: true };
+}
+
+/** Adds up the panel and the recorder. Called when the last seat sends, and again if the recorder changes. */
+function score(c: Current) {
   const sheets = c.seats.map(s => c.sent.get(s)!.sheet);
-  const score = scorePerformance(sheets, method);
-  const dropA = droppedIndices(sheets.map(s => s.accuracy), method);
-  const dropP = droppedIndices(sheets.map(presentationOf), method);
+  const sc = scorePerformance(sheets, c.method, c.recorder);
+  const dropA = droppedIndices(sheets.map(s => s.accuracy), c.method);
+  const dropP = droppedIndices(sheets.map(presentationOf), c.method);
   const mark = (d: { low: number; high: number } | null, i: number) => (!d ? null : d.high === i ? 'high' : d.low === i ? 'low' : null);
+  c.score = sc;
   c.result = {
-    method,
+    method: c.method,
     seats: c.seats.map((seat, i) => {
       const s = c.sent.get(seat)!;
       return {
@@ -160,14 +231,49 @@ function finish(c: Current) {
         byHost: s.byHost,
       };
     }),
-    accuracy: score.accuracy,
-    presentation: score.presentation,
-    deduction: score.deduction,
-    final: score.final,
+    accuracy: sc.accuracy,
+    presentation: sc.presentation,
+    deduction: sc.deduction,
+    final: sc.final,
   };
+}
+
+function finish(c: Current) {
+  stopTimer(c);
+  score(c);
   c.phase = 'done';
-  console.log(`  result ${c.p.athlete} (${c.p.poomsae}): ${showPoints(score.final)}`
-    + `  accuracy ${showPoints(score.accuracy)}  presentation ${showPoints(score.presentation)}`);
+  done.set(doneKey(c.p.categoryId, c.p.slot), c);
+  const sc = c.score!;
+  console.log(`  result ${c.p.athlete} (${c.p.poomsae}): ${showPoints(sc.final)}`
+    + `  accuracy ${showPoints(sc.accuracy)}  presentation ${showPoints(sc.presentation)}`
+    + (sc.deduction ? `  recorder -${showPoints(sc.deduction)}` : ''));
+}
+
+// ---------- the tournament ----------
+
+const POOMSAE_MAX = 2;
+
+function categoryFrom(input: CategoryInput | undefined): Omit<Category, 'id' | 'reruns'> | null {
+  if (!input) return null;
+  const name = clean(input.name, 60);
+  const poomsae = (Array.isArray(input.poomsae) ? input.poomsae : []).map(p => clean(p, 40)).filter(Boolean).slice(0, POOMSAE_MAX);
+  const order = input.order === 'byRound' ? 'byRound' : 'byAthlete';
+  const athletes = (Array.isArray(input.athletes) ? input.athletes : [])
+    .map(a => ({ id: newId(4), name: clean(a?.name, 60), affiliation: clean(a?.affiliation, 60) }))
+    .filter(a => a.name)
+    .slice(0, 300);
+  if (!name || poomsae.length === 0) return null;
+  return { name, poomsae, order, athletes };
+}
+
+function settingsFrom(v: Partial<Settings> | undefined): Settings {
+  const next = { ...settings };
+  if (!v) return next;
+  if (typeof v.name === 'string') next.name = clean(v.name, 80);
+  if (v.threeJudge === 'mean' || v.threeJudge === 'trimmed') next.threeJudge = v.threeJudge;
+  if (v.combine === 'average' || v.combine === 'sum') next.combine = v.combine;
+  if (Number.isFinite(v.timeLimit)) next.timeLimit = Math.min(600, Math.max(10, Math.round(Number(v.timeLimit))));
+  return next;
 }
 
 // ---------- http ----------
@@ -287,7 +393,7 @@ wss.on('connection', (ws, req) => {
         return true;
       }
       case 'setPanel': {
-        // The panel is fixed while an athlete is announced or performing.
+        // The panel is fixed while an athlete is called or performing.
         if (current && current.phase !== 'done') return false;
         if (!PANEL_SIZES.includes(msg.size)) return false;
         const ids = Array.from({ length: msg.size }, (_, i) => {
@@ -298,29 +404,119 @@ wss.on('connection', (ws, req) => {
         panel = { size: msg.size, judgeIds: ids.map((id, i) => (id && ids.indexOf(id) === i ? id : null)) };
         return true;
       }
-      case 'prepare': {
+
+      case 'settings': {
+        settings = settingsFrom(msg.settings);
+        return true;
+      }
+      case 'saveCategory': {
+        const input = categoryFrom(msg.category);
+        if (!input) return false;
+        if (msg.id === null) {
+          categories.push({ id: newId(), ...input, reruns: [] });
+          console.log(`category added: ${input.name} (${input.athletes.length} athletes, ${input.poomsae.join(' / ')})`);
+          return true;
+        }
+        const c = categories.find(x => x.id === msg.id);
+        // Once a performance is called, the athletes and poomsae must stay as they were.
+        if (!c || started(c)) return false;
+        Object.assign(c, input, { reruns: [] });
+        return true;
+      }
+      case 'renameCategory': {
+        const c = categories.find(x => x.id === msg.id);
+        const name = clean(msg.name, 60);
+        if (!c || !name) return false;
+        c.name = name;
+        return true;
+      }
+      case 'deleteCategory': {
+        const i = categories.findIndex(x => x.id === msg.id);
+        if (i < 0 || (current && current.p.categoryId === msg.id && current.phase !== 'done')) return false;
+        if (current?.p.categoryId === msg.id) current = null;
+        for (const k of [...done.keys()]) if (k.startsWith(`${msg.id}/`)) done.delete(k);
+        if (showing.kind === 'ranking' && showing.categoryId === msg.id) showing = { kind: 'performance' };
+        console.log(`category deleted: ${categories[i].name}`);
+        categories.splice(i, 1);
+        return true;
+      }
+      case 'draw': {
+        const c = categories.find(x => x.id === msg.categoryId);
+        if (!c || started(c)) return false;
+        c.athletes = drawOrder(c.athletes, n => randomInt(n));
+        console.log(`draw for ${c.name}: ${c.athletes.map(a => a.name).join(', ')}`);
+        return true;
+      }
+      case 'addRerun': {
+        const c = categories.find(x => x.id === msg.categoryId);
+        const poomsae = clean(msg.poomsae, 40);
+        if (!c || !poomsae || !Array.isArray(msg.athleteIds)) return false;
+        const ids = [...new Set(msg.athleteIds.map(String))];
+        const already = new Set(c.reruns.flatMap(r => r.athleteIds));
+        if (ids.length < 2 || ids.some(id => !c.athletes.some(a => a.id === id) || already.has(id))) return false;
+        c.reruns.push({ poomsae, athleteIds: ids });
+        console.log(`re-performance in ${c.name}: ${poomsae}`);
+        return true;
+      }
+      case 'deleteRerun': {
+        const c = categories.find(x => x.id === msg.categoryId);
+        const r = c?.reruns[msg.index];
+        if (!c || !r) return false;
+        const used = r.athleteIds.some(id =>
+          done.has(doneKey(c.id, `${id}:r`)) || (current?.p.categoryId === c.id && current.p.slot === `${id}:r`));
+        if (used) return false;
+        c.reruns.splice(msg.index, 1);
+        return true;
+      }
+
+      case 'call': {
         if (current && current.phase !== 'done') return false;
-        if (current?.result) history.push({ performance: current.p, result: current.result });
-        const athlete = clean(msg.athlete), poomsae = clean(msg.poomsae);
-        if (!athlete || !poomsae) return false;
-        const seats = seatsFor(panel.size);
+        const c = categories.find(x => x.id === msg.categoryId);
+        const slot = c && slotsFor(c).find(s => s.key === msg.slot);
+        if (!c || !slot || done.has(doneKey(c.id, slot.key))) return false;
         if (panel.judgeIds.some(id => !id || judges.get(id)?.status !== 'approved')) return false;
+        const athlete = c.athletes.find(a => a.id === slot.athleteId)!;
+        const seats = seatsFor(panel.size);
         current = {
-          p: { id: newId(), athlete, affiliation: clean(msg.affiliation), poomsae },
+          p: {
+            id: newId(), categoryId: c.id, category: c.name, slot: slot.key, index: slot.index, poomsaeCount: c.poomsae.length,
+            athlete: athlete.name, affiliation: athlete.affiliation, poomsae: slot.poomsae,
+          },
           phase: 'ready',
           seats,
           judgeAt: new Map(seats.map((s, i) => [s, panel.judgeIds[i]!])),
+          method: methodFor(seats.length, settings.threeJudge),
           ready: new Set(),
           sent: new Map(),
+          startedAt: null,
+          endedAt: null,
+          recorder: { time: false, boundary: 0 },
           result: null,
+          score: null,
         };
-        console.log(`announced ${athlete} (${poomsae}), panel of ${seats.length}`);
+        showing = { kind: 'performance' };
+        console.log(`called ${athlete.name} (${c.name}, ${slot.poomsae}), panel of ${seats.length}`);
         return true;
       }
       case 'start': {
         if (!current || current.phase !== 'ready' || current.ready.size !== current.seats.length) return false;
         current.phase = 'scoring';
-        console.log(`start ${current.p.athlete}`);
+        current.startedAt = Date.now();
+        console.log(`Shi-jak ${current.p.athlete}`);
+        return true;
+      }
+      case 'baro': {
+        if (!current || current.phase !== 'scoring' || current.endedAt !== null) return false;
+        stopTimer(current);
+        console.log(`Ba-ro ${current.p.athlete}: ${((current.endedAt! - current.startedAt!) / 1000).toFixed(1)} s`);
+        return true;
+      }
+      case 'recorder': {
+        if (!current || current.phase === 'ready') return false;
+        const r = msg.recorder;
+        current.recorder = { time: !!r?.time, boundary: Math.min(20, Math.max(0, Math.floor(Number(r?.boundary) || 0))) };
+        if (current.phase === 'done') score(current);
+        console.log(`  recorder ${current.p.athlete}: -${showPoints(recorderTotal(current.recorder))}`);
         return true;
       }
       case 'cancel': {
@@ -331,8 +527,13 @@ wss.on('connection', (ws, req) => {
       }
       case 'next': {
         if (!current || current.phase !== 'done') return false;
-        history.push({ performance: current.p, result: current.result! });
         current = null;
+        return true;
+      }
+      case 'show': {
+        const sh = msg.showing;
+        showing = sh?.kind === 'ranking' && categories.some(c => c.id === sh.categoryId)
+          ? { kind: 'ranking', categoryId: sh.categoryId } : { kind: 'performance' };
         return true;
       }
     }

@@ -11,7 +11,7 @@ import { Socket } from '../src/ws';
 import { useLang, fmt, errorText, type Dict } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
 import { deviceKey } from '../src/deviceKey';
-import { tenths } from '../src/format';
+import { tenths, partLabel } from '../src/format';
 import '../src/styles.css';
 
 const SESSION = new URLSearchParams(location.search).get('s') ?? '';
@@ -140,9 +140,9 @@ function App() {
     }
     const head = (
       <div className="athlete">
-        <div className="muted">{t.nextAthlete} · {view.seat}</div>
+        <div className="muted">{t.nextAthlete} · {view.seat} · {perf.category}</div>
         <div className="athlete-name">{perf.athlete}{perf.affiliation && <span className="muted"> · {perf.affiliation}</span>}</div>
-        <div className="poomsae">{perf.poomsae}</div>
+        <div className="poomsae">{perf.poomsae}{partLabel(t, perf) && <span className="muted"> · {partLabel(t, perf)}</span>}</div>
       </div>
     );
     if (perf.phase === 'ready') {

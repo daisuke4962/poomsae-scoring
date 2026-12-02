@@ -4,10 +4,11 @@
 // small updates: a phone that reconnects is simply shown where things stand. Views carry only what
 // that screen may see. A judge never sees another judge's score, and nobody sees any score of a
 // performance until the whole panel has sent theirs (WT handbook: judges must not be swayed).
-import type { Frac, PanelMethod, Sheet, Tenths } from './score.ts';
+import type { Frac, PanelMethod, RecorderDeductions, Sheet, Tenths } from './score.ts';
+import type { Category, OrderMode, RankRow, Settings, Slot } from './event.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -19,7 +20,7 @@ export function seatsFor(size: PanelSize): Seat[] {
   return ['R', ...Array.from({ length: size - 1 }, (_, i) => `J${i + 1}`)];
 }
 
-/** The recognized poomsae a host can pick from. Free text is allowed too, for anything else. */
+/** The recognized poomsae offered in the lists. Any other name can be typed in. */
 export const RECOGNIZED_POOMSAE = [
   'Taegeuk 1 Jang', 'Taegeuk 2 Jang', 'Taegeuk 3 Jang', 'Taegeuk 4 Jang',
   'Taegeuk 5 Jang', 'Taegeuk 6 Jang', 'Taegeuk 7 Jang', 'Taegeuk 8 Jang',
@@ -68,11 +69,24 @@ export interface ResultView {
   final: Frac;
 }
 
+/** One performance as every screen names it. */
 export interface Performance {
   id: string;
+  categoryId: string;
+  category: string;                            // the category's name
+  slot: string;                                // which of the category's performances (see event.ts)
+  index: number | null;                        // which of the category's poomsae; null for a re-performance
+  poomsaeCount: number;
   athlete: string;
   affiliation: string;
   poomsae: string;
+}
+
+/** The recorder's work: the timer from Shi-jak to Ba-ro, and the deductions taken off the final score. */
+export interface Timing {
+  startedAt: number | null;                    // ms since epoch on the host PC (all its screens share the clock)
+  endedAt: number | null;
+  limit: number;                               // seconds
 }
 
 export interface PerformanceView extends Performance {
@@ -80,6 +94,8 @@ export interface PerformanceView extends Performance {
   seats: Seat[];
   readySeats: Seat[];
   sentSeats: Seat[];
+  timing: Timing;
+  recorder: RecorderDeductions;
   result: ResultView | null;                   // only once phase is done
 }
 
@@ -90,14 +106,34 @@ export interface PanelView {
 
 export interface JoinAddress { address: string; label: string; primary: boolean; url: string; qr: string }
 
+export type SlotState = 'waiting' | 'current' | 'done';
+export interface SlotView extends Slot {
+  athlete: string;
+  affiliation: string;
+  state: SlotState;
+  final: Frac | null;
+}
+
+export interface CategoryView extends Category {
+  /** The athletes, poomsae and order can change only until the first performance is scored. */
+  started: boolean;
+  slots: SlotView[];
+  ranking: RankRow[];
+}
+
+/** What the results screen shows: the performance under way, or a category's ranking. */
+export type Showing = { kind: 'performance' } | { kind: 'ranking'; categoryId: string };
+
 export interface HostView {
   appVersion: string;
   session: string;
   addresses: JoinAddress[];
   judges: JudgeInfo[];
   panel: PanelView;
+  settings: Settings;
+  categories: CategoryView[];
   performance: PerformanceView | null;
-  history: { performance: Performance; result: ResultView }[];
+  showing: Showing;
 }
 
 export interface JudgeView {
@@ -109,11 +145,20 @@ export interface JudgeView {
 }
 
 export interface DisplayView {
-  performance: (Performance & { phase: Phase; seats: Seat[]; sentCount: number }) | null;
+  tournament: string;
+  performance: (Performance & { phase: Phase; seats: Seat[]; sentCount: number; timing: Timing }) | null;
   result: ResultView | null;
+  ranking: { category: string; poomsae: string[]; rows: RankRow[] } | null;
 }
 
 // ---- messages -------------------------------------------------------------------------------------
+
+export interface CategoryInput {
+  name: string;
+  poomsae: string[];
+  order: OrderMode;
+  athletes: { name: string; affiliation: string }[];
+}
 
 export type ClientMessage =
   | { type: 'hello'; role: 'judge'; protocol: number; session: string; key: string; name: string; affiliation: string }
@@ -122,13 +167,25 @@ export type ClientMessage =
   // judge
   | { type: 'ready'; performanceId: string }
   | { type: 'submit'; id: string; performanceId: string; sheet: Sheet }
-  // host
+  // host: judges and panel
   | { type: 'approve'; judgeId: string; ok: boolean }
   | { type: 'setPanel'; size: PanelSize; judgeIds: (string | null)[] }
-  | { type: 'prepare'; athlete: string; affiliation: string; poomsae: string }
+  // host: the tournament
+  | { type: 'settings'; settings: Partial<Settings> }
+  | { type: 'saveCategory'; id: string | null; category: CategoryInput }
+  | { type: 'renameCategory'; id: string; name: string }
+  | { type: 'deleteCategory'; id: string }
+  | { type: 'draw'; categoryId: string }
+  | { type: 'addRerun'; categoryId: string; athleteIds: string[]; poomsae: string }
+  | { type: 'deleteRerun'; categoryId: string; index: number }
+  // host: running a performance
+  | { type: 'call'; categoryId: string; slot: string }
   | { type: 'start' }
+  | { type: 'baro' }
+  | { type: 'recorder'; recorder: RecorderDeductions }
   | { type: 'cancel' }
-  | { type: 'next' };
+  | { type: 'next' }
+  | { type: 'show'; showing: Showing };
 
 export type ErrorCode =
   | 'protocol'        // the page is older or newer than the server

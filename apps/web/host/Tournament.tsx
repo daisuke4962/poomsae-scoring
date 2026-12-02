@@ -1,0 +1,259 @@
+// The tournament's settings and its categories: athletes, poomsae, the performing order and the draw,
+// calling an athlete, and each category's ranking with any re-performances.
+import { useEffect, useState } from 'react';
+import {
+  RECOGNIZED_POOMSAE, parseAthletes,
+  type CategoryView, type ClientMessage, type HostView, type OrderMode, type RankRow, type Settings,
+} from '@poomsae-scoring/shared';
+import { fmt, type Dict } from '../src/i18n';
+import { partLabel, points } from '../src/format';
+
+type Send = (m: ClientMessage) => void;
+
+// ---- settings ----
+
+export function TournamentCard({ t, settings, send }: { t: Dict; settings: Settings; send: Send }) {
+  const set = (s: Partial<Settings>) => send({ type: 'settings', settings: s });
+  const [name, setName] = useState(settings.name);
+  const [limit, setLimit] = useState(String(settings.timeLimit));
+  useEffect(() => setName(settings.name), [settings.name]);
+  useEffect(() => setLimit(String(settings.timeLimit)), [settings.timeLimit]);
+  return (
+    <section className="card">
+      <h2>{t.tournamentCard}</h2>
+      <label className="lbl">{t.tournamentName}
+        <input className="field" value={name} onChange={e => setName(e.target.value)} onBlur={() => name !== settings.name && set({ name })} />
+      </label>
+      <div className="lbl">{t.combine}
+        <div className="seg">
+          <button aria-pressed={settings.combine === 'average'} onClick={() => set({ combine: 'average' })}>{t.combineAverage}</button>
+          <button aria-pressed={settings.combine === 'sum'} onClick={() => set({ combine: 'sum' })}>{t.combineSum}</button>
+        </div>
+      </div>
+      <div className="lbl">{t.threeJudge}
+        <div className="seg">
+          <button aria-pressed={settings.threeJudge === 'mean'} onClick={() => set({ threeJudge: 'mean' })}>{t.threeMean}</button>
+          <button aria-pressed={settings.threeJudge === 'trimmed'} onClick={() => set({ threeJudge: 'trimmed' })}>{t.threeTrimmed}</button>
+        </div>
+      </div>
+      <label className="lbl">{t.timeLimit}
+        <input className="field" type="number" min={10} max={600} value={limit} onChange={e => setLimit(e.target.value)}
+          onBlur={() => Number(limit) !== settings.timeLimit && set({ timeLimit: Number(limit) })} />
+      </label>
+    </section>
+  );
+}
+
+// ---- categories ----
+
+export function CategoriesCard({ t, view, selected, select, send }: {
+  t: Dict; view: HostView; selected: CategoryView | null; select: (id: string) => void; send: Send;
+}) {
+  const [editing, setEditing] = useState<CategoryView | 'new' | null>(null);
+  const [tab, setTab] = useState<'order' | 'ranking'>('order');
+
+  return (
+    <section className="card">
+      <h2>{t.categoriesCard}</h2>
+      <div className="tabs">
+        {view.categories.map(c => (
+          <button key={c.id} className="chip" aria-pressed={!editing && selected?.id === c.id} onClick={() => { setEditing(null); select(c.id); }}>
+            {c.name}
+          </button>
+        ))}
+        <button className="chip add" aria-pressed={editing === 'new'} onClick={() => setEditing('new')}>{t.addCategory}</button>
+      </div>
+
+      {editing ? (
+        <CategoryForm t={t} initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
+          onSave={category => {
+            send({ type: 'saveCategory', id: editing === 'new' ? null : editing.id, category });
+            setEditing(null);
+          }} />
+      ) : selected && (
+        <>
+          <div className="cat-head">
+            <div className="grow">
+              <b>{selected.name}</b>
+              <div className="muted small">
+                {selected.poomsae.join(' / ')} · {fmt(t.athleteCount, { n: selected.athletes.length })}
+                {selected.poomsae.length > 1 && ` · ${selected.order === 'byRound' ? t.orderByRound : t.orderByAthlete}`}
+              </div>
+            </div>
+            <button className="btn sm" disabled={selected.started} onClick={() => setEditing(selected)}>{t.edit}</button>
+            <button className="btn sm" disabled={selected.started || selected.athletes.length < 2}
+              onClick={() => { if (confirm(fmt(t.confirmDraw, { name: selected.name }))) send({ type: 'draw', categoryId: selected.id }); }}>{t.draw}</button>
+            <button className="btn sm" onClick={() => {
+              const name = prompt(t.categoryName, selected.name);
+              if (name && name.trim()) send({ type: 'renameCategory', id: selected.id, name });
+            }}>{t.rename}</button>
+            <button className="btn sm" disabled={view.performance?.categoryId === selected.id && view.performance.phase !== 'done'}
+              onClick={() => { if (confirm(fmt(t.confirmDelete, { name: selected.name }))) send({ type: 'deleteCategory', id: selected.id }); }}>{t.remove}</button>
+          </div>
+          {selected.started && <p className="muted small">{t.startedNote}</p>}
+          <div className="seg">
+            <button aria-pressed={tab === 'order'} onClick={() => setTab('order')}>{t.orderTab}</button>
+            <button aria-pressed={tab === 'ranking'} onClick={() => setTab('ranking')}>{t.rankingTab}</button>
+          </div>
+          {tab === 'order'
+            ? <OrderList t={t} view={view} c={selected} send={send} />
+            : <Ranking t={t} view={view} c={selected} send={send} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+function CategoryForm({ t, initial, onSave, onClose }: {
+  t: Dict; initial: CategoryView | null; onClose: () => void;
+  onSave: (c: { name: string; poomsae: string[]; order: OrderMode; athletes: { name: string; affiliation: string }[] }) => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [count, setCount] = useState(initial?.poomsae.length ?? 2);
+  const [poomsae, setPoomsae] = useState<string[]>(initial ? [...initial.poomsae, ''].slice(0, 2) : ['', '']);
+  // The order is chosen for each event (the requirements leave no default), so a new category asks.
+  const [order, setOrder] = useState<OrderMode | null>(initial?.order ?? null);
+  const [text, setText] = useState(initial ? initial.athletes.map(a => (a.affiliation ? `${a.name}, ${a.affiliation}` : a.name)).join('\n') : '');
+  const athletes = parseAthletes(text);
+  const chosen = poomsae.slice(0, count).map(p => p.trim());
+  const ok = name.trim() && chosen.every(Boolean) && (count === 1 || order);
+
+  return (
+    <form className="form" onSubmit={e => {
+      e.preventDefault();
+      if (ok) onSave({ name, poomsae: chosen, order: order ?? 'byAthlete', athletes });
+    }}>
+      <label className="lbl">{t.categoryName}
+        <input className="field" value={name} placeholder={t.categoryNameHint} onChange={e => setName(e.target.value)} autoFocus />
+      </label>
+      <div className="lbl">{t.poomsaeCount}
+        <div className="seg">
+          {[1, 2].map(n => <button type="button" key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}</button>)}
+        </div>
+      </div>
+      <datalist id="poomsae-list">{RECOGNIZED_POOMSAE.map(p => <option key={p} value={p} />)}</datalist>
+      <div className="two">
+        {Array.from({ length: count }, (_, i) => (
+          <label key={i} className="lbl">{fmt(t.poomsaeN, { n: i + 1 })}
+            <input className="field" list="poomsae-list" value={poomsae[i]}
+              onChange={e => setPoomsae(poomsae.map((p, k) => (k === i ? e.target.value : p)))} />
+          </label>
+        ))}
+      </div>
+      {count === 2 && (
+        <div className="lbl">{t.order}
+          <label className="check-row"><input type="radio" name="order" checked={order === 'byAthlete'} onChange={() => setOrder('byAthlete')} />{t.orderByAthlete}</label>
+          <label className="check-row"><input type="radio" name="order" checked={order === 'byRound'} onChange={() => setOrder('byRound')} />{t.orderByRound}</label>
+        </div>
+      )}
+      <label className="lbl">{t.athletes} · {fmt(t.athleteCount, { n: athletes.length })}
+        <textarea className="field area" rows={8} value={text} onChange={e => setText(e.target.value)} />
+        <span className="small">{t.athletesHint}</span>
+      </label>
+      <div className="row">
+        <button className="btn primary" type="submit" disabled={!ok}>{t.save}</button>
+        <button className="btn" type="button" onClick={onClose}>{t.close}</button>
+      </div>
+    </form>
+  );
+}
+
+function OrderList({ t, view, c, send }: { t: Dict; view: HostView; c: CategoryView; send: Send }) {
+  const busy = !!view.performance && view.performance.phase !== 'done';
+  const panelFull = view.panel.seats.every(s => s.judgeId);
+  return (
+    <table className="scores">
+      <tbody>
+        {c.slots.map((s, i) => {
+          const label = partLabel(t, { index: s.index, poomsaeCount: c.poomsae.length });
+          return (
+            <tr key={s.key} className={s.state}>
+              <td className="muted num">{i + 1}</td>
+              <td>{s.athlete}{s.affiliation && <span className="muted small"> · {s.affiliation}</span>}</td>
+              <td className="small">{s.poomsae}{label && <span className="muted"> · {label}</span>}</td>
+              <td className="num">
+                {s.state === 'done' && s.final && <b>{points(s.final)}</b>}
+                {s.state === 'current' && <span className="warn-text">{t.stateCurrent}</span>}
+                {s.state === 'waiting' && (
+                  <button className="btn sm" disabled={busy || !panelFull} onClick={() => send({ type: 'call', categoryId: c.id, slot: s.key })}>{t.call}</button>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Ranking({ t, view, c, send }: { t: Dict; view: HostView; c: CategoryView; send: Send }) {
+  const onDisplay = view.showing.kind === 'ranking' && view.showing.categoryId === c.id;
+  const reason = (r: RankRow) => r.decidedBy === 'presentation' ? t.byPresentation : r.decidedBy === 'allJudges' ? t.byAllJudges
+    : r.decidedBy === 'rerun' ? t.byRerun : '';
+
+  // Groups still level on every count, not yet set to re-perform.
+  const inRerun = new Set(c.reruns.flatMap(r => r.athleteIds));
+  const groups = new Map<number, RankRow[]>();
+  for (const r of c.ranking) if (r.tied && r.place !== null) groups.set(r.place, [...(groups.get(r.place) ?? []), r]);
+  const open = [...groups.values()].filter(g => g.some(r => !inRerun.has(r.athleteId)));
+  const nameOf = (id: string) => c.athletes.find(a => a.id === id)?.name ?? '?';
+
+  return (
+    <>
+      <div className="row">
+        {onDisplay
+          ? <><span className="chip on">{t.showingRanking}</span>
+            <button className="btn sm" onClick={() => send({ type: 'show', showing: { kind: 'performance' } })}>{t.showPerformance}</button></>
+          : <button className="btn sm" onClick={() => send({ type: 'show', showing: { kind: 'ranking', categoryId: c.id } })}>{t.showRanking}</button>}
+      </div>
+      <table className="scores">
+        <thead>
+          <tr>
+            <th>{t.place}</th><th>{t.athlete}</th>
+            {c.poomsae.map((p, i) => <th key={i} className="num">{c.poomsae.length > 1 ? fmt(t.nthPoomsae, { n: i + 1 }) : p}</th>)}
+            <th className="num">{t.total}</th><th />
+          </tr>
+        </thead>
+        <tbody>
+          {c.ranking.map(r => (
+            <tr key={r.athleteId} className={r.place === null ? 'waiting' : ''}>
+              <td><b>{r.place ?? '—'}</b></td>
+              <td>{r.name}{r.affiliation && <span className="muted small"> · {r.affiliation}</span>}</td>
+              {r.perPoomsae.map((f, i) => <td key={i} className="num">{f ? points(f) : '—'}</td>)}
+              <td className="num"><b>{r.final ? points(r.final) : '—'}</b></td>
+              <td className="small">
+                {r.tied ? <span className="warn-text">{t.tied}</span> : <span className="muted">{reason(r)}</span>}
+                {r.rerunFinal && <span className="muted"> ({t.rerun} {points(r.rerunFinal)})</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {c.reruns.map((r, i) => (
+        <div key={i} className="row small">
+          <span>{fmt(t.rerunFor, { names: r.athleteIds.map(nameOf).join(t.listSep), poomsae: r.poomsae })}</span>
+          {/* Once one of them has been called, the re-performance stays. */}
+          {r.athleteIds.every(id => c.slots.find(s => s.key === `${id}:r`)?.state === 'waiting') && (
+            <button className="btn sm ghost" onClick={() => send({ type: 'deleteRerun', categoryId: c.id, index: i })}>{t.remove}</button>
+          )}
+        </div>
+      ))}
+      {open.map(g => <RerunForm key={g[0].place} t={t} names={g.map(r => r.name)}
+        onAdd={poomsae => send({ type: 'addRerun', categoryId: c.id, athleteIds: g.map(r => r.athleteId), poomsae })} />)}
+    </>
+  );
+}
+
+function RerunForm({ t, names, onAdd }: { t: Dict; names: string[]; onAdd: (poomsae: string) => void }) {
+  const [poomsae, setPoomsae] = useState('');
+  return (
+    <form className="rerun" onSubmit={e => { e.preventDefault(); if (poomsae.trim()) onAdd(poomsae.trim()); }}>
+      <p className="msg info"><b>{names.join(t.listSep)}</b> — {t.tiedNote}</p>
+      <div className="row">
+        <input className="field grow" list="rerun-list" placeholder={t.poomsae} value={poomsae} onChange={e => setPoomsae(e.target.value)} />
+        <datalist id="rerun-list">{RECOGNIZED_POOMSAE.map(p => <option key={p} value={p} />)}</datalist>
+        <button className="btn" type="submit" disabled={!poomsae.trim()}>{t.addRerun}</button>
+      </div>
+    </form>
+  );
+}

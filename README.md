@@ -24,4 +24,4 @@ Building the venue mode. Done so far: the scoring arithmetic.
 | Two poomsae in a round are averaged (or added, if the event says so) | Art. 7 |
 | Ties: the higher presentation score, then the higher total of every judge's score; still level means a re-performance | Art. 18 |
 
-Every score is an integer count of tenths, and averages stay exact fractions, so rankings never turn on decimal drift or on rounding. Rounding happens only for display (two decimals, half up, for now).
+Every score is an integer count of tenths, and averages stay exact fractions, so rankings never turn on decimal drift or on rounding. Rounding happens only for display: three decimals, half up (7.7666... shows as 7.767).

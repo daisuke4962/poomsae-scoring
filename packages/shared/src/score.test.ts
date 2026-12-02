@@ -69,7 +69,7 @@ describe('one performance', () => {
     assert.deepEqual(s.accuracy, frac(31));                  // 30 31 32
     assert.deepEqual(s.presentation, frac(140, 3));          // 45 47 48
     assert.deepEqual(s.final, frac(233, 3));                 // 7.766...
-    assert.equal(showPoints(s.final), '7.77');
+    assert.equal(showPoints(s.final), '7.767');
     assert.equal(s.allJudges, 156 + 234);
   });
   test("the recorder's deductions come off the final score", () => {
@@ -86,7 +86,7 @@ describe('one performance', () => {
     assert.notEqual(0.1 + 0.2, 0.3);
     const s = scorePerformance([sheet(1, 2, 0, 0), sheet(1, 2, 0, 0), sheet(1, 2, 0, 0)], 'mean');
     assert.deepEqual(s.final, frac(3));
-    assert.equal(showPoints(s.final), '0.30');
+    assert.equal(showPoints(s.final), '0.300');
   });
 });
 
@@ -131,25 +131,30 @@ describe('ranking and ties (Art. 18)', () => {
     assert.ok(!by.B.rerun && !by.E.rerun);
   });
   test('exact fractions decide, not the rounded figures', () => {
-    // 7.766... and 7.77 show the same but are not the same score
+    // 7.76666... and 7.7665 both show as 7.767 but are not the same score
     const close = rank([
-      { id: 'y', score: { final: frac(233, 3), presentation: frac(40), allJudges: 1 } },
-      { id: 'x', score: { final: frac(777, 10), presentation: frac(40), allJudges: 1 } },
+      { id: 'y', score: { final: frac(15533, 200), presentation: frac(40), allJudges: 1 } },
+      { id: 'x', score: { final: frac(233, 3), presentation: frac(40), allJudges: 1 } },
     ]);
     assert.equal(close[0].id, 'x');
-    assert.equal(showPoints(frac(233, 3)), '7.77');
-    assert.ok(compare(frac(777, 10), frac(233, 3)) > 0);
+    assert.equal(close[1].place, 2);
+    assert.equal(showPoints(frac(233, 3)), '7.767');
+    assert.equal(showPoints(frac(15533, 200)), '7.767');
+    assert.ok(compare(frac(233, 3), frac(15533, 200)) > 0);
   });
 });
 
 describe('showing a score', () => {
-  test('two decimals by default, rounded half up or cut down', () => {
-    assert.equal(showPoints(40), '4.00');
-    assert.equal(showPoints(frac(233, 3)), '7.77');
-    assert.equal(showPoints(frac(233, 3), 2, 'down'), '7.76');
-    assert.equal(showPoints(frac(1, 3)), '0.03');
+  test('three decimals by default, rounded half up or cut down', () => {
+    assert.equal(showPoints(40), '4.000');
+    assert.equal(showPoints(frac(233, 3)), '7.767');
+    assert.equal(showPoints(frac(233, 3), 3, 'down'), '7.766');
+    assert.equal(showPoints(frac(15533, 200)), '7.767');                 // 7.7665, the half rounds up
+    assert.equal(showPoints(frac(15533, 200), 3, 'down'), '7.766');
+    assert.equal(showPoints(frac(1, 3)), '0.033');
+    assert.equal(showPoints(frac(233, 3), 2), '7.77');
     assert.equal(showPoints(frac(155, 2), 1), '7.8');
     assert.equal(showPoints(frac(155, 2), 1, 'down'), '7.7');
-    assert.equal(showPoints(0), '0.00');
+    assert.equal(showPoints(0), '0.000');
   });
 });

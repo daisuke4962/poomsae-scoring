@@ -186,11 +186,14 @@ export function rank<Id>(entries: readonly { id: Id; score: RoundScore }[]): Pla
 
 // ---- showing a score ----------------------------------------------------------------------------
 
-/** How a shown score is cut to its decimals. Which one the official display uses is still open. */
+/** How a shown score is cut to its decimals. Half up unless decided otherwise. */
 export type Rounding = 'half-up' | 'down';
 
-/** A score in points as text, e.g. 7.45. Only for display: never compare or rank on this. */
-export function showPoints(v: Frac | Tenths, decimals = 2, rounding: Rounding = 'half-up'): string {
+/** Shown scores carry three decimals (decided 2026-12-02), e.g. 7.767. */
+export const SHOW_DECIMALS = 3;
+
+/** A score in points as text, e.g. 7.767. Only for display: never compare or rank on this. */
+export function showPoints(v: Frac | Tenths, decimals = SHOW_DECIMALS, rounding: Rounding = 'half-up'): string {
   const f = typeof v === 'number' ? frac(v) : v;
   // points = n / (10 d); scaled = points * 10^decimals, as an exact fraction
   const scale = 10 ** decimals;

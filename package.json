@@ -1,0 +1,17 @@
+{
+  "name": "poomsae-scoring",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Poomsae scoring for open tournaments and practice: the host PC runs the event, judges score on their own phones.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "node --test packages/shared/src/*.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

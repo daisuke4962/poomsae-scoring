@@ -1,7 +1,7 @@
 {
   "name": "@poomsae-scoring/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Poomsae Scoring: the host's program, packaged so it runs without Node.",
   "main": "build/main.cjs",
   "scripts": {

@@ -152,6 +152,34 @@ const en = {
   showPerformance: 'Back to performances',
   listSep: ', ',
   csvLang: 'en',
+  helpButton: 'How to use',
+  help: [
+    { title: 'Before the day', steps: [
+      'Install Poomsae Scoring on the host PC.',
+      'Enter the tournament name and the categories: poomsae, athletes and performing order. Athletes can be pasted from a spreadsheet.',
+    ] },
+    { title: 'At the venue', steps: [
+      'Switch on the Wi-Fi router and connect this PC to it. No internet is needed. The router’s client isolation (privacy separator) must be off.',
+      'Connect the results monitor to this PC. The results screen goes full screen on it by itself (menu: Results screen).',
+      'Judges connect their phones to the same Wi-Fi, scan the QR code and enter their name. Approve each one. Ask them to turn off auto-lock.',
+      'Put a judge in every seat of the panel (R, J1 ...).',
+    ] },
+    { title: 'Each performance', steps: [
+      'Call the athlete. When every judge is ready, press Shi-jak.',
+      'Press Ba-ro when the performance ends. Over the time limit takes 0.3 by itself; count boundary exits with +.',
+      'The result appears once every judge has sent. Then call the next athlete.',
+    ] },
+    { title: 'When something goes wrong', steps: [
+      'A judge’s phone fails: the judge scores on paper, and you enter it with "Type in from paper" for that seat.',
+      'A wrong score: Correct, in the category’s order list. Every correction is kept in the history. To have the athlete perform again, withdraw the score.',
+      'The PC stops: start the app again. It carries on where it stopped and the phones reconnect by themselves; call again the athlete who was performing.',
+      'A tie on every count: Set a re-performance, on the Ranking tab.',
+    ] },
+    { title: 'Afterwards', steps: [
+      'Export Scores (CSV) and Ranking (CSV). The record also stays in the record folder (menu).',
+      'For the next event, Start a new tournament.',
+    ] },
+  ],
   typeIn: 'Type in from paper:',
   enter: 'Enter',
   byHost: 'typed by host',
@@ -319,6 +347,34 @@ const ja: Dict = {
   showPerformance: '演技の表示に戻す',
   listSep: '、',
   csvLang: 'ja',
+  helpButton: '使い方',
+  help: [
+    { title: '前日までに', steps: [
+      'ホストのパソコンに Poomsae Scoring を入れる。',
+      '大会名とカテゴリ（プムセ・選手・演技の順番）を登録する。選手は Excel から貼り付けられる。',
+    ] },
+    { title: '会場で', steps: [
+      'Wi-Fiルータの電源を入れ、このパソコンをつなぐ。インターネットは要らない。ルータのプライバシーセパレーター（端末同士の通信を止める機能）は切っておく。',
+      '結果用のモニターをこのパソコンにつなぐ。結果画面が自動でそちらに全画面で出る（メニューの「結果画面」でも出せる）。',
+      '審判はスマホを同じ Wi-Fi につなぎ、QR コードを読み取って名前を入れる。一人ずつ「承認」する。スマホの自動ロックは切ってもらう。',
+      'パネルの席（R、J1…）に審判を入れる。',
+    ] },
+    { title: '演技ごとに', steps: [
+      '選手を「呼ぶ」。審判全員が「準備OK」になったら「Shi-jak」。',
+      '演技が終わったら「Ba-ro」。制限時間を超えると自動で −0.3。場外は ＋ で数える。',
+      '全員が送ると結果が出る。次の選手を「呼ぶ」。',
+    ] },
+    { title: '困ったとき', steps: [
+      '審判のスマホが動かない：紙に採点してもらい、その席を「紙から入力」で入れる。',
+      '点数の誤り：カテゴリの演技順の「訂正」。直した記録は履歴に残る。演技をやり直すときは「この点数を取り消す」。',
+      'パソコンが止まった：アプリを起動し直すと続きから始まり、スマホは自動でつながり直す。演技中だった選手は呼び直す。',
+      'すべてで同点：順位タブの「再演技を組む」。',
+    ] },
+    { title: '終わったら', steps: [
+      '「採点の記録（CSV）」と「順位（CSV）」を書き出す。記録はメニューの「記録のフォルダ」にも残っている。',
+      '次の大会は「新しい大会を始める」。',
+    ] },
+  ],
   typeIn: '紙から入力：',
   enter: '入れる',
   byHost: '手入力',

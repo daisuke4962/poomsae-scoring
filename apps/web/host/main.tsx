@@ -23,6 +23,7 @@ function App() {
   const sock = useMemo(() => new Socket(() => ({ type: 'hello', role: 'host', protocol: PROTOCOL_VERSION })), []);
   const send = (m: ClientMessage) => sock.send(m);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
 
   // A newly added category is selected, so its athletes can be called straight away.
   const count = useRef(0);
@@ -53,10 +54,12 @@ function App() {
         <span className="muted">{view && fmt(t.version, { v: view.appVersion })}</span>
         <span className="spacer" />
         <span className="status"><span className={'dot' + (connected ? ' on' : '')} />{connected ? t.connected : t.notConnected}</span>
+        <button className="btn" aria-pressed={help} onClick={() => setHelp(!help)}>{t.helpButton}</button>
         <a className="btn" href="/display/" target="ps-display">{t.openDisplay}</a>
         <LangSelect lang={lang} setLang={setLang} label={t.language} />
       </header>
       {error && <div className="msg err">{errorText(t, error as never)}</div>}
+      {help && <Help t={t} close={() => setHelp(false)} />}
       {view && (
         <main className="host-grid">
           <div className="col">
@@ -72,6 +75,22 @@ function App() {
         </main>
       )}
     </div>
+  );
+}
+
+function Help({ t, close }: { t: Dict; close: () => void }) {
+  return (
+    <section className="card help">
+      <div className="row"><h2 className="grow">{t.helpButton}</h2><button className="btn sm" onClick={close}>{t.close}</button></div>
+      <div className="help-grid">
+        {t.help.map(h => (
+          <div key={h.title}>
+            <b>{h.title}</b>
+            <ol>{h.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

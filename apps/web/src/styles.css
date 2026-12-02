@@ -1,0 +1,123 @@
+:root{
+  --bg:#0b0f16;--bar:#0f1520;--panel:#1a2230;--card:#111825;--fg:#e8edf5;--muted:#8a94a6;--line:#232d3d;
+  --accent:#1f6feb;--ok:#2fb36b;--warn:#e0a23a;--bad:#e5343d;--sel:#2b5fb5;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hiragino Sans","Noto Sans JP",sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;touch-action:manipulation}
+input,select{font:inherit}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.center{text-align:center}
+.grow{flex:1;min-width:0}
+.spacer{flex:1}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.warn-text{color:var(--warn);font-weight:600}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 16px;border-radius:12px;background:var(--panel);
+  font-weight:600;font-size:15px;color:var(--fg);text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.wide{width:100%}
+.btn.big{height:56px;font-size:18px}
+.btn.huge{width:100%;height:68px;font-size:22px;border-radius:16px}
+.btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:9px}
+.btn.ghost{background:none;color:var(--muted);text-decoration:underline;align-self:flex-start}
+.btn:disabled{opacity:.4;cursor:default}
+.btn:active:not(:disabled){filter:brightness(1.25)}
+.field{height:44px;border-radius:12px;border:1px solid var(--line);background:#0d131d;color:var(--fg);padding:0 12px;font-size:16px;width:100%;outline:none}
+.field:focus{border-color:#3b5b8f}
+.lbl{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.msg{font-size:13px;border-radius:10px;padding:10px 12px;line-height:1.5}
+.msg.err{color:#ffb4b4;background:#3a1a1a}
+.msg.info{color:#ffe08a;background:#2a2410}
+.status{font-size:13px;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#555;vertical-align:middle}
+.dot.on{background:var(--ok)}
+.lang{height:30px;border-radius:8px;background:var(--panel);color:var(--fg);border:1px solid var(--line);padding:0 6px;font-size:13px}
+.big-note{font-size:20px;line-height:1.5;text-align:center;margin:24px 0}
+.chip{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:15px;background:var(--panel);color:var(--muted);font-size:14px;font-weight:700}
+.chip.on,.chip[aria-pressed="true"]{background:var(--ok);color:#fff}
+
+/* ---- judge (phone) ---- */
+.judge{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;-webkit-user-select:none;user-select:none}
+.bar{position:sticky;top:0;z-index:5;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:max(6px,env(safe-area-inset-top)) 12px 6px;background:var(--bar);font-size:14px;color:var(--muted)}
+.bar b{color:var(--fg)}
+.pane{width:100%;max-width:560px;margin:0 auto;padding:16px 16px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.pane h1{font-size:22px;margin:4px 0 0}
+.pane p{margin:0}
+.athlete{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.athlete-name{font-size:22px;font-weight:800;margin-top:2px}
+.poomsae{font-size:16px;color:#c9d4e6;margin-top:2px}
+.acc,.pres{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.acc-head{display:flex;align-items:baseline;gap:10px}
+.acc-head span:first-child,.pres-head{font-size:14px;color:var(--muted);font-weight:700;letter-spacing:.04em}
+.acc-value{font-size:40px;font-variant-numeric:tabular-nums;flex:1;text-align:center}
+.acc-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ded{height:76px;border-radius:14px;background:#3a2330;color:#ffd0d6;font-size:28px;font-weight:800}
+.ded.small{height:52px;font-size:16px;background:#2a2230}
+.ded.undo{background:#222b38;color:#aab4c6}
+.ded:disabled{opacity:.35}
+.ded:active:not(:disabled){filter:brightness(1.4);transform:scale(.97)}
+.item{display:flex;flex-direction:column;gap:6px}
+.item + .item{border-top:1px solid var(--line);padding-top:10px}
+.item-head{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
+.item-head b{font-size:24px;font-variant-numeric:tabular-nums}
+.steps{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.steps button{height:42px;border-radius:9px;background:var(--panel);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.steps button[aria-pressed="true"]{background:var(--sel);color:#fff;box-shadow:0 0 0 2px #8cb8ff inset}
+.check-title{font-size:18px;margin:4px 0 0;text-align:center}
+.check{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.check > div{display:flex;justify-content:space-between;align-items:baseline;font-size:18px}
+.check > div b{font-size:44px;font-variant-numeric:tabular-nums}
+.check.small > div b{font-size:26px}
+.check-items{list-style:none;margin:0;padding:8px 0 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:4px;font-size:15px;color:#c9d4e6}
+.check-items li{display:flex;justify-content:space-between}
+.send-gap{height:40px}
+
+/* ---- host (PC) ---- */
+.host{min-height:100vh}
+.host-bar{display:flex;align-items:center;gap:12px;padding:10px 20px;background:var(--bar);flex-wrap:wrap}
+.host-grid{max-width:1200px;margin:0 auto;padding:20px;display:grid;gap:18px;grid-template-columns:340px minmax(0,1fr)}
+@media (max-width:860px){.host-grid{grid-template-columns:1fr}}
+.col{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{font-size:14px;margin:0;color:var(--muted);letter-spacing:.06em}
+.qr{width:100%;max-width:260px;border-radius:8px;background:#fff;align-self:center}
+.url{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted);word-break:break-all;text-align:center}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.list li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:#0d131d}
+.list li.pending{outline:1px solid var(--warn)}
+.list li.rejected{opacity:.5}
+.seg{display:flex;gap:4px;background:var(--panel);padding:4px;border-radius:12px}
+.seg button{flex:1;height:36px;border-radius:9px;font-size:14px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.seg button:disabled{opacity:.5;cursor:default}
+.seats{display:flex;flex-direction:column;gap:6px}
+.seat-row{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:8px}
+.form{display:flex;flex-direction:column;gap:10px}
+.now{padding:4px 0}
+.seat-chips{display:flex;gap:6px;flex-wrap:wrap}
+.scores{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.scores th,.scores td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+.scores th{font-size:12px;color:var(--muted);font-weight:600}
+.scores td.num{text-align:right}
+.scores tfoot td{font-weight:800;border-bottom:0}
+.dropped{text-decoration:line-through;color:var(--muted)}
+.final{font-size:48px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+
+/* ---- results display (monitor) ---- */
+.display{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vh;padding:4vh 4vw;background:#05080d}
+.display-head{text-align:center}
+.display-athlete{font-size:7vh;font-weight:800}
+.display-sub{font-size:3.6vh;color:#c9d4e6;margin-top:1vh}
+.display-wait{font-size:5vh;color:var(--muted)}
+.display-seats{border-collapse:collapse;font-variant-numeric:tabular-nums}
+.display-seats th,.display-seats td{padding:1.2vh 2.2vw;font-size:5vh;text-align:center}
+.display-seats thead th{font-size:3.2vh;color:var(--muted)}
+.display-seats tbody th{font-size:3.2vh;color:var(--muted);text-align:right}
+.display-seats .avg{color:#fff;font-weight:800;border-left:2px solid var(--line)}
+.display-seats td.dropped{color:#5b6576}
+.display-ded{font-size:4vh;color:#ffb4b4}
+.display-final{font-size:16vh;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}

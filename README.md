@@ -8,7 +8,24 @@ Sister project of [Scoring Test](https://github.com/daisuke4962/scoring-test) (k
 
 ## Status
 
-Building the venue mode. Done so far: the scoring arithmetic.
+Building the venue mode. Done so far:
+
+- The scoring arithmetic.
+- One athlete at a time from start to result. Judges join from the QR code and the host approves each phone once. The host fills the panel's seats (3, 5 or 7 judges), sends the athlete, waits for every seat to be ready and starts. Judges score on their phones (deductions while watching, then the three presentation items) and send after a check screen. The result appears on the host screen and the results screen once every seat has sent.
+
+Still to come: categories and the athlete order, the recorder's deductions, ranking, records and CSV, and the installer.
+
+## Trying it
+
+```
+npm install
+npm run build
+npm start
+```
+
+(In Windows PowerShell, `npm.cmd` instead of `npm`.) Open `http://localhost:8788/` on the host PC. The host and results pages open only on that PC; phones on the same router open the judges' page from the QR code.
+
+Without enough phones, `node apps/server/sim-judges.mjs <session> <count>` stands in for judges (the session is the four-digit number in the QR address).
 
 ## Scoring
 

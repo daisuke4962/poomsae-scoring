@@ -98,6 +98,19 @@ export function partAverage(values: readonly Tenths[], method: PanelMethod): Fra
   return frac(kept.reduce((a, b) => a + b, 0), kept.length);
 }
 
+/**
+ * Which scores a trimmed average left out, by position: the first of the lowest and the last of the
+ * highest, so two equal scores never both show as dropped. Null for a plain mean.
+ */
+export function droppedIndices(values: readonly Tenths[], method: PanelMethod): { low: number; high: number } | null {
+  if (method === 'mean' || values.length < 3) return null;
+  let low = 0, high = values.length - 1;
+  values.forEach((v, i) => { if (v < values[low]) low = i; });
+  for (let i = values.length - 1; i >= 0; i--) if (values[i] > values[high]) high = i;
+  if (high === low) high = low === values.length - 1 ? 0 : values.length - 1;   // every score the same
+  return { low, high };
+}
+
 export interface PerformanceScore {
   accuracy: Frac;                              // the panel's accuracy
   presentation: Frac;                          // the panel's presentation

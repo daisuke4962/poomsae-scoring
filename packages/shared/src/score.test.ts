@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  accuracyFrom, isValidSheet, partAverage, methodFor, scorePerformance, scoreRound, rank, showPoints,
+  accuracyFrom, isValidSheet, partAverage, droppedIndices, methodFor, scorePerformance, scoreRound, rank, showPoints,
   frac, compare, recorderTotal, MINOR, MAJOR, RESTART, type Sheet, type Tenths,
 } from './score.ts';
 
@@ -59,6 +59,22 @@ describe('the panel', () => {
   });
   test('trimming fewer than three scores is refused', () => {
     assert.throws(() => partAverage([30, 31], 'trimmed'));
+  });
+});
+
+describe('which scores were dropped', () => {
+  test('the lowest and the highest, by position', () => {
+    assert.deepEqual(droppedIndices([32, 30, 35, 31, 28], 'trimmed'), { low: 4, high: 2 });
+  });
+  test('ties drop the first of the lowest and the last of the highest', () => {
+    assert.deepEqual(droppedIndices([30, 28, 35, 28, 35], 'trimmed'), { low: 1, high: 4 });
+  });
+  test('all the same: still two different seats', () => {
+    const d = droppedIndices([30, 30, 30], 'trimmed')!;
+    assert.notEqual(d.low, d.high);
+  });
+  test('nothing is dropped from a plain mean', () => {
+    assert.equal(droppedIndices([30, 31, 32], 'mean'), null);
   });
 });
 

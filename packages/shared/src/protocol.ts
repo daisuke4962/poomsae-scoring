@@ -8,7 +8,7 @@ import type { Frac, PanelMethod, RecorderDeductions, Sheet, Tenths } from './sco
 import type { Category, OrderMode, RankRow, Settings, Slot } from './event.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -107,11 +107,22 @@ export interface PanelView {
 export interface JoinAddress { address: string; label: string; primary: boolean; url: string; qr: string }
 
 export type SlotState = 'waiting' | 'current' | 'done';
+/** One seat's sheet as kept: who scored it, and whether the host typed it in from paper. */
+export interface SeatSheet { seat: Seat; judgeName: string; sheet: Sheet; byHost: boolean }
+
+/** A scored performance as kept, for corrections: every seat's sheet, the recorder, and the history. */
+export interface SlotDetail {
+  seats: SeatSheet[];
+  recorder: RecorderDeductions;
+  revisions: { at: string; change: 'scored' | 'corrected'; final: Frac }[];
+}
+
 export interface SlotView extends Slot {
   athlete: string;
   affiliation: string;
   state: SlotState;
   final: Frac | null;
+  detail: SlotDetail | null;                   // once scored
 }
 
 export interface CategoryView extends Category {
@@ -134,6 +145,7 @@ export interface HostView {
   categories: CategoryView[];
   performance: PerformanceView | null;
   showing: Showing;
+  record: string;                              // the file this tournament is written to
 }
 
 export interface JudgeView {
@@ -185,7 +197,12 @@ export type ClientMessage =
   | { type: 'recorder'; recorder: RecorderDeductions }
   | { type: 'cancel' }
   | { type: 'next' }
-  | { type: 'show'; showing: Showing };
+  | { type: 'show'; showing: Showing }
+  // host: the record
+  | { type: 'enterScore'; seat: Seat; sheet: Sheet }       // a seat's score typed in from paper, while scoring
+  | { type: 'correct'; categoryId: string; slot: string; sheets: { seat: Seat; sheet: Sheet }[]; recorder: RecorderDeductions }
+  | { type: 'void'; categoryId: string; slot: string }      // withdraw a score; the athlete performs again
+  | { type: 'newTournament' };
 
 export type ErrorCode =
   | 'protocol'        // the page is older or newer than the server

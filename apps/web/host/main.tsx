@@ -63,7 +63,7 @@ function App() {
             <Join t={t} view={view} />
             <Judges t={t} judges={view.judges} approve={(judgeId, ok) => send({ type: 'approve', judgeId, ok })} />
             <Panel t={t} view={view} setPanel={(size, judgeIds) => send({ type: 'setPanel', size, judgeIds })} />
-            <TournamentCard t={t} settings={view.settings} send={send} />
+            <TournamentCard t={t} settings={view.settings} record={view.record} busy={!!view.performance && view.performance.phase !== 'done'} send={send} />
           </div>
           <div className="col">
             <PerformanceCard t={t} view={view} category={selected} send={send} />

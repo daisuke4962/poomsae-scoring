@@ -2,17 +2,19 @@
 // calling an athlete, and each category's ranking with any re-performances.
 import { useEffect, useState } from 'react';
 import {
-  RECOGNIZED_POOMSAE, parseAthletes,
-  type CategoryView, type ClientMessage, type HostView, type OrderMode, type RankRow, type Settings,
+  RECOGNIZED_POOMSAE, parseAthletes, recorderTotal,
+  type CategoryView, type ClientMessage, type HostView, type OrderMode, type RankRow, type RecorderDeductions, type Settings,
+  type SlotView,
 } from '@poomsae-scoring/shared';
 import { fmt, type Dict } from '../src/i18n';
-import { partLabel, points } from '../src/format';
+import { partLabel, points, tenths } from '../src/format';
+import { SheetTable, useSheetCells } from './SheetEditor';
 
 type Send = (m: ClientMessage) => void;
 
 // ---- settings ----
 
-export function TournamentCard({ t, settings, send }: { t: Dict; settings: Settings; send: Send }) {
+export function TournamentCard({ t, settings, record, busy, send }: { t: Dict; settings: Settings; record: string; busy: boolean; send: Send }) {
   const set = (s: Partial<Settings>) => send({ type: 'settings', settings: s });
   const [name, setName] = useState(settings.name);
   const [limit, setLimit] = useState(String(settings.timeLimit));
@@ -40,6 +42,15 @@ export function TournamentCard({ t, settings, send }: { t: Dict; settings: Setti
         <input className="field" type="number" min={10} max={600} value={limit} onChange={e => setLimit(e.target.value)}
           onBlur={() => Number(limit) !== settings.timeLimit && set({ timeLimit: Number(limit) })} />
       </label>
+      <div className="record">
+        <span className="muted small">{fmt(t.recordFile, { file: record })}</span>
+        <div className="row">
+          <a className="btn sm" href={`/export/results.csv?lang=${t.csvLang}`} download>{t.exportResults}</a>
+          <a className="btn sm" href={`/export/ranking.csv?lang=${t.csvLang}`} download>{t.exportRanking}</a>
+        </div>
+        <button className="btn sm ghost" disabled={busy}
+          onClick={() => { if (confirm(t.confirmNew)) send({ type: 'newTournament' }); }}>{t.newTournament}</button>
+      </div>
     </section>
   );
 }
@@ -159,30 +170,91 @@ function CategoryForm({ t, initial, onSave, onClose }: {
 }
 
 function OrderList({ t, view, c, send }: { t: Dict; view: HostView; c: CategoryView; send: Send }) {
+  const [open, setOpen] = useState<string | null>(null);
   const busy = !!view.performance && view.performance.phase !== 'done';
   const panelFull = view.panel.seats.every(s => s.judgeId);
+  const editing = c.slots.find(s => s.key === open && s.detail);
   return (
+    <>
     <table className="scores">
       <tbody>
         {c.slots.map((s, i) => {
           const label = partLabel(t, { index: s.index, poomsaeCount: c.poomsae.length });
+          const corrected = (s.detail?.revisions.length ?? 0) > 1;
           return (
-            <tr key={s.key} className={s.state}>
-              <td className="muted num">{i + 1}</td>
-              <td>{s.athlete}{s.affiliation && <span className="muted small"> · {s.affiliation}</span>}</td>
-              <td className="small">{s.poomsae}{label && <span className="muted"> · {label}</span>}</td>
-              <td className="num">
-                {s.state === 'done' && s.final && <b>{points(s.final)}</b>}
-                {s.state === 'current' && <span className="warn-text">{t.stateCurrent}</span>}
-                {s.state === 'waiting' && (
-                  <button className="btn sm" disabled={busy || !panelFull} onClick={() => send({ type: 'call', categoryId: c.id, slot: s.key })}>{t.call}</button>
-                )}
-              </td>
-            </tr>
+              <tr key={s.key} className={s.state + (open === s.key ? ' editing' : '')}>
+                <td className="muted num">{i + 1}</td>
+                <td>{s.athlete}{s.affiliation && <span className="muted small"> · {s.affiliation}</span>}</td>
+                <td className="small">{s.poomsae}{label && <span className="muted"> · {label}</span>}</td>
+                <td className="num nowrap">
+                  {s.state === 'done' && s.final && (
+                    <>
+                      <b>{points(s.final)}</b>
+                      {corrected && <span className="warn-text small"> *</span>}
+                      <button className="btn sm ghost inline" aria-pressed={open === s.key}
+                        onClick={() => setOpen(open === s.key ? null : s.key)}>{t.correct}</button>
+                    </>
+                  )}
+                  {s.state === 'current' && <span className="warn-text">{t.stateCurrent}</span>}
+                  {s.state === 'waiting' && (
+                    <button className="btn sm" disabled={busy || !panelFull} onClick={() => send({ type: 'call', categoryId: c.id, slot: s.key })}>{t.call}</button>
+                  )}
+                </td>
+              </tr>
           );
         })}
       </tbody>
     </table>
+    {/* Below the list rather than inside it, so the wide sheet table never widens the card. */}
+    {editing && <Correction key={editing.key} t={t} c={c} s={editing} send={send} close={() => setOpen(null)} />}
+    </>
+  );
+}
+
+/** Correcting a scored performance: every seat's sheet and the recorder. Each save is a new revision. */
+function Correction({ t, c, s, send, close }: { t: Dict; c: CategoryView; s: SlotView; send: Send; close: () => void }) {
+  const detail = s.detail!;
+  const rows = detail.seats.map(x => ({ seat: x.seat, judgeName: x.judgeName + (x.byHost ? ` · ${t.byHost}` : ''), sheet: x.sheet }));
+  const { cells, set, sheets, valid } = useSheetCells(rows);
+  const [rec, setRec] = useState<RecorderDeductions>(detail.recorder);
+  const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return (
+    <form className="form correction" onSubmit={e => {
+      e.preventDefault();
+      if (!valid) return;
+      send({ type: 'correct', categoryId: c.id, slot: s.key, sheets, recorder: rec });
+      close();
+    }}>
+      <b>{fmt(t.correctTitle, { athlete: s.athlete, poomsae: s.poomsae })}</b>
+      <SheetTable t={t} rows={rows} cells={cells} set={set} />
+      <div className="recorder">
+        <span className="muted small">{t.recorder}</span>
+        <label className="check-row">
+          <input type="checkbox" checked={rec.time} onChange={e => setRec({ ...rec, time: e.target.checked })} />{t.timeDeduction}
+        </label>
+        <span className="check-row">
+          {t.boundary}
+          <button type="button" className="btn sm" disabled={rec.boundary === 0} onClick={() => setRec({ ...rec, boundary: rec.boundary - 1 })}>−</button>
+          <b className="num">{rec.boundary}</b>
+          <button type="button" className="btn sm" onClick={() => setRec({ ...rec, boundary: rec.boundary + 1 })}>+</button>
+        </span>
+        <b className={recorderTotal(rec) ? 'warn-text' : 'muted'}>−{tenths(recorderTotal(rec))}</b>
+      </div>
+      {!valid && <p className="muted small">{t.sheetRule}</p>}
+      <div className="row">
+        <button className="btn primary" type="submit" disabled={!valid}>{t.save}</button>
+        <button className="btn" type="button" onClick={close}>{t.close}</button>
+        <span className="spacer" />
+        <button className="btn sm ghost" type="button" onClick={() => {
+          if (confirm(fmt(t.confirmVoid, { athlete: s.athlete, poomsae: s.poomsae }))) { send({ type: 'void', categoryId: c.id, slot: s.key }); close(); }
+        }}>{t.voidScore}</button>
+      </div>
+      <div className="small muted">
+        {t.history} {detail.revisions.map((r, i) => (
+          <span key={i}>{i > 0 && ' → '}{time(r.at)} {r.change === 'scored' ? t.changeScored : t.changeCorrected} {points(r.final)}</span>
+        ))}
+      </div>
+    </form>
   );
 }
 

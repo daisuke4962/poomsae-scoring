@@ -10,11 +10,13 @@ import WebSocket from 'ws';
 const [session, countArg, portArg] = process.argv.slice(2);
 const count = Number(countArg || 4), port = Number(portArg || 8788);
 if (!session) { console.error('usage: node apps/server/sim-judges.mjs <session> <count> [port]'); process.exit(1); }
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 // SIM_SAME=1 gives every performance the same scores, so athletes tie (to try the tie-break).
 const SAME = process.env.SIM_SAME === '1';
 // SIM_DELAY=<ms> waits that long after Shi-jak before sending, as a judge watching the performance would.
 const DELAY = Number(process.env.SIM_DELAY || 0);
+// SIM_SILENT=<n> makes judge n say ready but never send, as a failed phone would (to try typing in a score).
+const SILENT = Number(process.env.SIM_SILENT || 0);
 
 for (let n = 1; n <= count; n++) {
   const key = `sim${String(n).padStart(2, '0')}`.padEnd(32, '0');
@@ -29,7 +31,7 @@ for (let n = 1; n <= count; n++) {
     const v = msg.view, p = v.performance;
     if (!p) return;
     if (p.phase === 'ready' && !v.ready) ws.send(JSON.stringify({ type: 'ready', performanceId: p.id }));
-    if (p.phase === 'scoring' && !v.sent && !done.has(p.id)) {
+    if (p.phase === 'scoring' && !v.sent && !done.has(p.id) && n !== SILENT) {
       done.add(p.id);
       // Accuracy 3.0 to 3.6, presentation items 1.4 to 1.8: different per judge, so the trimming shows,
       // and shifted by up to 0.3 per performance, so athletes end up apart.

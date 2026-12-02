@@ -163,3 +163,16 @@ b.num{min-width:1.5em;text-align:center}
 .display-rank .total{font-weight:800}
 .display-rank tr.top td.place{color:var(--warn)}
 .display-rank tr.waiting td{color:#5b6576}
+
+/* ---- host: the record ---- */
+.record{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.type-in{display:flex;flex-direction:column;gap:8px}
+.sheet-edit th{font-size:11px;white-space:normal}
+.sheet-edit input.cell{width:4.2em;height:34px;border-radius:8px;border:1px solid var(--line);background:#0d131d;color:var(--fg);
+  text-align:center;font-size:15px;font-variant-numeric:tabular-nums}
+.sheet-edit input.cell.bad{border-color:var(--bad)}
+.table-wrap{overflow-x:auto;max-width:100%}
+.correction{gap:8px;background:#0d131d;border:1px solid var(--warn);border-radius:12px;padding:12px}
+.scores tr.editing td{background:#2a2410}
+.btn.inline{display:inline;height:auto;padding:0 0 0 8px;font-size:12px}
+.nowrap{white-space:nowrap}

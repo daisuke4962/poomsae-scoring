@@ -2,16 +2,20 @@
 // the panel, the categories and the performance in hand, adds up the scores once the whole panel has
 // sent, and ranks each category.
 //
-// Kept in memory for now. The record on disk (corrections, resuming after a restart, CSV) comes later.
+// Every change is also written to the tournament's record on disk (store.ts). On start the latest
+// record is replayed, so after a crash or a restart the host carries on where it stopped, and the
+// judges' phones reconnect by themselves (the session code is part of the record).
 import express from 'express';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { detectPrimaryIPv4, isLoopback, lanCandidates } from './net.ts';
+import { Store, type Line, type SavedSeat } from './store.ts';
+import { rankingCsv, resultsCsv, type CsvLang } from './csv.ts';
 import {
   PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
   droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
@@ -19,7 +23,7 @@ import {
   type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
   type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
   type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
-  type Sheet, type Showing,
+  type Sheet, type Showing, type SlotDetail,
 } from '@poomsae-scoring/shared';
 
 const PORT = Number(process.env.PORT || 8788);
@@ -27,34 +31,43 @@ const PORT = Number(process.env.PORT || 8788);
 const HERE = import.meta.url ? dirname(fileURLToPath(import.meta.url)) : process.cwd();
 const ROOT = join(HERE, '..', '..', '..');
 const WEB_DIST = process.env.PS_WEB_DIST || join(ROOT, 'apps', 'web', 'dist');
+const DATA_DIR = process.env.PS_DATA_DIR || join(ROOT, 'data');
 const APP_VERSION = process.env.PS_APP_VERSION || readVersion() || 'dev';
 function readVersion(): string | null {
   try { return JSON.parse(readFileSync(join(ROOT, 'apps', 'desktop', 'package.json'), 'utf8')).version ?? null; } catch { return null; }
 }
 
 // A 4-digit code in the judges' link, so a page left open from another event cannot join this one.
-const SESSION = String(Math.floor(1000 + Math.random() * 9000));
+// Kept in the record, so the same QR code still works after a restart.
+const newSession = () => String(randomInt(1000, 10000));
+let SESSION = newSession();
 let PRIMARY_IP: string | null = null;
+
+const store = new Store(DATA_DIR);
 
 // ---------- state ----------
 
 interface Judge {
   id: string;
-  key: string;                                 // the phone's own secret, so a forwarded link cannot score
+  keyHash: string;                             // of the phone's own secret, so a forwarded link cannot score
   name: string;
   affiliation: string;
   status: JudgeStatus;
   ws: WebSocket | null;
 }
 const judges = new Map<string, Judge>();
-const judgeByKey = new Map<string, string>();
+const judgeByKey = new Map<string, string>();   // key hash -> judge id
+// Only a hash of each phone's key goes into the record.
+const hashKey = (key: string) => createHash('sha256').update(key).digest('hex').slice(0, 32);
+const saveJudge = (j: Judge) =>
+  store.append({ t: 'judge', id: j.id, keyHash: j.keyHash, name: j.name, affiliation: j.affiliation, status: j.status });
 
 let panel: { size: PanelSize; judgeIds: (string | null)[] } = { size: 5, judgeIds: Array(5).fill(null) };
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 const categories: Category[] = [];
 
-interface Sent { sheet: Sheet; judgeId: string; submitId: string; byHost: boolean }
+interface Sent { sheet: Sheet; judgeId: string; judgeName: string; submitId: string; byHost: boolean }
 
 /** A performance from the moment it is called. Once every seat has sent, it is also kept in `done`. */
 interface Current {
@@ -70,6 +83,8 @@ interface Current {
   recorder: RecorderDeductions;
   result: ResultView | null;
   score: PerformanceScore | null;
+  rev: number;                                 // how many times the result has been written
+  history: SlotDetail['revisions'];
 }
 let current: Current | null = null;
 
@@ -128,6 +143,7 @@ function categoryView(c: Category): CategoryView {
         affiliation: byId.get(sl.athleteId)?.affiliation ?? '',
         state: isCurrent ? 'current' : d ? 'done' : 'waiting',
         final: d?.result?.final ?? null,
+        detail: d ? { seats: savedSeats(d), recorder: d.recorder, revisions: d.history } : null,
       };
     }),
     ranking: rankingOf(c),
@@ -156,6 +172,7 @@ async function hostView(): Promise<HostView> {
       result: current.result,
     },
     showing,
+    record: store.name,
   };
 }
 
@@ -222,7 +239,7 @@ function score(c: Current) {
       const s = c.sent.get(seat)!;
       return {
         seat,
-        judgeName: judges.get(s.judgeId)?.name ?? '?',
+        judgeName: s.judgeName,
         accuracy: s.sheet.accuracy,
         presentation: presentationOf(s.sheet),
         items: s.sheet.presentation,
@@ -238,11 +255,27 @@ function score(c: Current) {
   };
 }
 
+const savedSeats = (c: Current): SavedSeat[] => c.seats.map(seat => {
+  const s = c.sent.get(seat)!;
+  return { seat, judgeId: s.judgeId, judgeName: s.judgeName, sheet: s.sheet, byHost: s.byHost };
+});
+
+/** Writes the result as it now stands: a new revision, the earlier ones staying in the record. */
+function saveResult(c: Current, change: 'scored' | 'corrected') {
+  c.rev += 1;
+  store.append({
+    t: 'result', rev: c.rev, change, performance: c.p, method: c.method, seats: savedSeats(c), recorder: c.recorder,
+    startedAt: c.startedAt, endedAt: c.endedAt,
+  });
+  c.history.push({ at: new Date().toISOString(), change, final: c.result!.final });
+}
+
 function finish(c: Current) {
   stopTimer(c);
   score(c);
   c.phase = 'done';
   done.set(doneKey(c.p.categoryId, c.p.slot), c);
+  saveResult(c, 'scored');
   const sc = c.score!;
   console.log(`  result ${c.p.athlete} (${c.p.poomsae}): ${showPoints(sc.final)}`
     + `  accuracy ${showPoints(sc.accuracy)}  presentation ${showPoints(sc.presentation)}`
@@ -276,19 +309,135 @@ function settingsFrom(v: Partial<Settings> | undefined): Settings {
   return next;
 }
 
+const saveCategory = (c: Category) => store.append({ t: 'category', category: c });
+
+const recorderFrom = (r: RecorderDeductions | undefined): RecorderDeductions =>
+  ({ time: !!r?.time, boundary: Math.min(20, Math.max(0, Math.floor(Number(r?.boundary) || 0))) });
+
+const sheetFrom = (v: Sheet | undefined): Sheet | null =>
+  v && isValidSheet(v) ? { accuracy: v.accuracy, presentation: [...v.presentation] as Sheet['presentation'] } : null;
+
+// ---------- the record ----------
+
+/** Puts the state back as the record left it. A performance under way when it stopped is called again. */
+function replay(lines: Line[]) {
+  let scored = 0;
+  for (const e of lines) {
+    switch (e.t) {
+      case 'tournament': SESSION = e.session; break;
+      case 'settings': settings = { ...DEFAULT_SETTINGS, ...e.settings }; break;
+      case 'category': {
+        const i = categories.findIndex(c => c.id === e.category.id);
+        if (i >= 0) categories[i] = e.category; else categories.push(e.category);
+        break;
+      }
+      case 'categoryDeleted': {
+        const i = categories.findIndex(c => c.id === e.id);
+        if (i >= 0) categories.splice(i, 1);
+        for (const k of [...done.keys()]) if (k.startsWith(`${e.id}/`)) done.delete(k);
+        break;
+      }
+      case 'judge': {
+        const j = judges.get(e.id);
+        if (j) Object.assign(j, { name: e.name, affiliation: e.affiliation, status: e.status });
+        else judges.set(e.id, { id: e.id, keyHash: e.keyHash, name: e.name, affiliation: e.affiliation, status: e.status, ws: null });
+        judgeByKey.set(e.keyHash, e.id);
+        break;
+      }
+      case 'panel': panel = { size: e.size, judgeIds: e.judgeIds }; break;
+      case 'result': {
+        const key = doneKey(e.performance.categoryId, e.performance.slot);
+        const c: Current = done.get(key) ?? {
+          p: e.performance, phase: 'done', seats: [], judgeAt: new Map(), method: e.method, ready: new Set(), sent: new Map(),
+          startedAt: e.startedAt, endedAt: e.endedAt, recorder: e.recorder, result: null, score: null, rev: 0, history: [],
+        };
+        Object.assign(c, {
+          p: e.performance, method: e.method, recorder: e.recorder, startedAt: e.startedAt, endedAt: e.endedAt, rev: e.rev,
+          seats: e.seats.map(s => s.seat),
+          judgeAt: new Map(e.seats.map(s => [s.seat, s.judgeId])),
+          sent: new Map(e.seats.map(s => [s.seat, { sheet: s.sheet, judgeId: s.judgeId, judgeName: s.judgeName, submitId: '', byHost: s.byHost }])),
+        });
+        score(c);
+        c.history.push({ at: e.at, change: e.change, final: c.result!.final });
+        if (!done.has(key)) scored++;
+        done.set(key, c);
+        break;
+      }
+      case 'void': done.delete(doneKey(e.categoryId, e.slot)); break;
+    }
+  }
+  return scored;
+}
+
+/** Leaves the record as it is and starts a new one: new categories, judges and QR code. */
+function newTournament() {
+  for (const j of judges.values()) try { j.ws?.close(); } catch { /* gone */ }
+  judges.clear();
+  judgeByKey.clear();
+  categories.length = 0;
+  done.clear();
+  current = null;
+  showing = { kind: 'performance' };
+  panel = { size: panel.size, judgeIds: Array(panel.size).fill(null) };
+  settings = { ...settings, name: '' };          // the way of scoring carries over; the name does not
+  SESSION = newSession();
+  addressCache = null;
+  store.startNew();
+  store.append({ t: 'tournament', session: SESSION });
+  store.append({ t: 'settings', settings });
+  console.log(`new tournament: ${store.name}, session ${SESSION}`);
+}
+
+/** The data for the CSV: categories in order, their scored performances in performing order. */
+function exportData() {
+  return categories.map(category => {
+    const slots = slotsFor(category);
+    const byId = new Map(category.athletes.map(a => [a.id, a]));
+    return {
+      category,
+      rows: rankingOf(category),
+      done: slots.flatMap((sl, i) => {
+        const d = done.get(doneKey(category.id, sl.key));
+        if (!d || !d.score) return [];
+        return [{
+          order: i + 1,
+          d: {
+            index: sl.index, poomsae: d.p.poomsae, athlete: byId.get(sl.athleteId)?.name ?? d.p.athlete,
+            affiliation: byId.get(sl.athleteId)?.affiliation ?? d.p.affiliation,
+            seats: savedSeats(d), score: d.score, revisions: d.history.length, scoredAt: d.history[0]?.at ?? '',
+          },
+        }];
+      }),
+    };
+  });
+}
+
 // ---------- http ----------
 
 const app = express();
 app.get('/api/health', (_req, res) => res.json({ ok: true, protocol: PROTOCOL_VERSION, app: APP_VERSION }));
 
+// The judges' page is for any phone on the router; the host and results pages and the record only for
+// this PC. This check runs before the static files, which would otherwise hand out host/index.html as is.
+app.use((req, res, next) => {
+  const hostOnly = req.path === '/' || req.path === '/index.html' || /^\/(host|display|export)(\/|$)/.test(req.path);
+  if (hostOnly && !isLoopback(req.socket.remoteAddress)) { res.status(404).end(); return; }
+  next();
+});
+
+app.get('/export/:kind.csv', (req, res) => {
+  const kind = req.params.kind;
+  if (kind !== 'results' && kind !== 'ranking') { res.status(404).end(); return; }
+  const lang: CsvLang = req.query.lang === 'ja' ? 'ja' : 'en';
+  const data = exportData();
+  const body = kind === 'results' ? resultsCsv(lang, data) : rankingCsv(lang, data);
+  const base = `${settings.name || 'poomsae'}-${kind}`.replace(/[\\/:*?"<>|]/g, '_');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${kind}.csv"; filename*=UTF-8''${encodeURIComponent(base)}.csv`);
+  res.send(body);
+});
+
 if (existsSync(WEB_DIST)) {
-  // The judges' page is for any phone on the router; the host and results pages only for this PC.
-  // This check runs before the static files, which would otherwise hand out host/index.html as is.
-  app.use((req, res, next) => {
-    const hostOnly = req.path === '/' || req.path === '/index.html' || /^\/(host|display)(\/|$)/.test(req.path);
-    if (hostOnly && !isLoopback(req.socket.remoteAddress)) { res.status(404).end(); return; }
-    next();
-  });
   app.get('/', (_req, res) => res.redirect('/host/'));
   app.use(express.static(WEB_DIST));
   app.get(['/judge', '/judge/*'], (_req, res) => res.sendFile(join(WEB_DIST, 'judge', 'index.html')));
@@ -333,16 +482,19 @@ wss.on('connection', (ws, req) => {
       if (msg.session !== SESSION) { fail('session'); return false; }
       const key = clean(msg.key, 64), name = clean(msg.name, 40);
       if (key.length < 16) return fail('session');
-      const known = judgeByKey.get(key);
+      const keyHash = hashKey(key);
+      const known = judgeByKey.get(keyHash);
       let j = known ? judges.get(known) : undefined;
       if (!j) {
         if (!name) return fail('name');
-        j = { id: newId(), key, name, affiliation: clean(msg.affiliation, 40), status: 'pending', ws: null };
+        j = { id: newId(), keyHash, name, affiliation: clean(msg.affiliation, 40), status: 'pending', ws: null };
         judges.set(j.id, j);
-        judgeByKey.set(key, j.id);
+        judgeByKey.set(keyHash, j.id);
+        saveJudge(j);
         console.log(`judge waiting for approval: ${j.name}${j.affiliation ? ` (${j.affiliation})` : ''}`);
-      } else if (j.status === 'pending' && name) {
+      } else if (j.status === 'pending' && name && (name !== j.name || clean(msg.affiliation, 40) !== j.affiliation)) {
         j.name = name; j.affiliation = clean(msg.affiliation, 40);
+        saveJudge(j);
       }
       // The same phone on a new connection: the old one is finished.
       if (j.ws && j.ws !== ws) { const old = j.ws; j.ws = null; try { old.close(); } catch { /* gone */ } }
@@ -373,7 +525,7 @@ wss.on('connection', (ws, req) => {
         if (current.phase !== 'scoring') return fail('notOpen');
         if (!isValidSheet(msg.sheet)) return fail('badSheet');
         const sheet: Sheet = { accuracy: msg.sheet.accuracy, presentation: [...msg.sheet.presentation] as Sheet['presentation'] };
-        current.sent.set(seat, { sheet, judgeId: j.id, submitId: String(msg.id), byHost: false });
+        current.sent.set(seat, { sheet, judgeId: j.id, judgeName: j.name, submitId: String(msg.id), byHost: false });
         console.log(`  ${seat} ${j.name}: sent (${current.sent.size}/${current.seats.length})`);
         if (current.sent.size === current.seats.length) finish(current);
         return true;
@@ -388,7 +540,11 @@ wss.on('connection', (ws, req) => {
         const j = judges.get(msg.judgeId);
         if (!j) return false;
         j.status = msg.ok ? 'approved' : 'rejected';
-        if (!msg.ok) panel.judgeIds = panel.judgeIds.map(id => (id === j.id ? null : id));
+        saveJudge(j);
+        if (!msg.ok && panel.judgeIds.includes(j.id)) {
+          panel.judgeIds = panel.judgeIds.map(id => (id === j.id ? null : id));
+          store.append({ t: 'panel', ...panel });
+        }
         console.log(`judge ${msg.ok ? 'approved' : 'turned away'}: ${j.name}`);
         return true;
       }
@@ -402,18 +558,22 @@ wss.on('connection', (ws, req) => {
         });
         // One judge, one seat.
         panel = { size: msg.size, judgeIds: ids.map((id, i) => (id && ids.indexOf(id) === i ? id : null)) };
+        store.append({ t: 'panel', ...panel });
         return true;
       }
 
       case 'settings': {
         settings = settingsFrom(msg.settings);
+        store.append({ t: 'settings', settings });
         return true;
       }
       case 'saveCategory': {
         const input = categoryFrom(msg.category);
         if (!input) return false;
         if (msg.id === null) {
-          categories.push({ id: newId(), ...input, reruns: [] });
+          const c: Category = { id: newId(), ...input, reruns: [] };
+          categories.push(c);
+          saveCategory(c);
           console.log(`category added: ${input.name} (${input.athletes.length} athletes, ${input.poomsae.join(' / ')})`);
           return true;
         }
@@ -421,6 +581,7 @@ wss.on('connection', (ws, req) => {
         // Once a performance is called, the athletes and poomsae must stay as they were.
         if (!c || started(c)) return false;
         Object.assign(c, input, { reruns: [] });
+        saveCategory(c);
         return true;
       }
       case 'renameCategory': {
@@ -428,6 +589,7 @@ wss.on('connection', (ws, req) => {
         const name = clean(msg.name, 60);
         if (!c || !name) return false;
         c.name = name;
+        saveCategory(c);
         return true;
       }
       case 'deleteCategory': {
@@ -438,12 +600,14 @@ wss.on('connection', (ws, req) => {
         if (showing.kind === 'ranking' && showing.categoryId === msg.id) showing = { kind: 'performance' };
         console.log(`category deleted: ${categories[i].name}`);
         categories.splice(i, 1);
+        store.append({ t: 'categoryDeleted', id: msg.id });
         return true;
       }
       case 'draw': {
         const c = categories.find(x => x.id === msg.categoryId);
         if (!c || started(c)) return false;
         c.athletes = drawOrder(c.athletes, n => randomInt(n));
+        saveCategory(c);
         console.log(`draw for ${c.name}: ${c.athletes.map(a => a.name).join(', ')}`);
         return true;
       }
@@ -455,6 +619,7 @@ wss.on('connection', (ws, req) => {
         const already = new Set(c.reruns.flatMap(r => r.athleteIds));
         if (ids.length < 2 || ids.some(id => !c.athletes.some(a => a.id === id) || already.has(id))) return false;
         c.reruns.push({ poomsae, athleteIds: ids });
+        saveCategory(c);
         console.log(`re-performance in ${c.name}: ${poomsae}`);
         return true;
       }
@@ -466,6 +631,7 @@ wss.on('connection', (ws, req) => {
           done.has(doneKey(c.id, `${id}:r`)) || (current?.p.categoryId === c.id && current.p.slot === `${id}:r`));
         if (used) return false;
         c.reruns.splice(msg.index, 1);
+        saveCategory(c);
         return true;
       }
 
@@ -493,6 +659,8 @@ wss.on('connection', (ws, req) => {
           recorder: { time: false, boundary: 0 },
           result: null,
           score: null,
+          rev: 0,
+          history: [],
         };
         showing = { kind: 'performance' };
         console.log(`called ${athlete.name} (${c.name}, ${slot.poomsae}), panel of ${seats.length}`);
@@ -513,9 +681,8 @@ wss.on('connection', (ws, req) => {
       }
       case 'recorder': {
         if (!current || current.phase === 'ready') return false;
-        const r = msg.recorder;
-        current.recorder = { time: !!r?.time, boundary: Math.min(20, Math.max(0, Math.floor(Number(r?.boundary) || 0))) };
-        if (current.phase === 'done') score(current);
+        current.recorder = recorderFrom(msg.recorder);
+        if (current.phase === 'done') { score(current); saveResult(current, 'corrected'); }
         console.log(`  recorder ${current.p.athlete}: -${showPoints(recorderTotal(current.recorder))}`);
         return true;
       }
@@ -534,6 +701,53 @@ wss.on('connection', (ws, req) => {
         const sh = msg.showing;
         showing = sh?.kind === 'ranking' && categories.some(c => c.id === sh.categoryId)
           ? { kind: 'ranking', categoryId: sh.categoryId } : { kind: 'performance' };
+        return true;
+      }
+
+      case 'enterScore': {
+        // A judge whose phone has failed scores on paper; the host types it in for that seat.
+        if (!current || current.phase !== 'scoring' || !current.seats.includes(msg.seat) || current.sent.has(msg.seat)) return false;
+        const sheet = sheetFrom(msg.sheet);
+        if (!sheet) return fail('badSheet');
+        const judgeId = current.judgeAt.get(msg.seat)!;
+        current.sent.set(msg.seat, { sheet, judgeId, judgeName: judges.get(judgeId)?.name ?? '?', submitId: '', byHost: true });
+        console.log(`  ${msg.seat}: typed in by the host (${current.sent.size}/${current.seats.length})`);
+        if (current.sent.size === current.seats.length) finish(current);
+        return true;
+      }
+      case 'correct': {
+        const d = done.get(doneKey(msg.categoryId, msg.slot));
+        if (!d || !Array.isArray(msg.sheets)) return false;
+        const sheets = new Map<Seat, Sheet>();
+        for (const x of msg.sheets) {
+          const sheet = sheetFrom(x?.sheet);
+          if (!sheet || !d.seats.includes(x.seat)) return fail('badSheet');
+          sheets.set(x.seat, sheet);
+        }
+        for (const [seat, sheet] of sheets) {
+          const was = d.sent.get(seat)!;
+          // A changed score counts as the host's from now on; the judge's own stays in the history.
+          if (JSON.stringify(was.sheet) !== JSON.stringify(sheet)) d.sent.set(seat, { ...was, sheet, byHost: true });
+        }
+        d.recorder = recorderFrom(msg.recorder);
+        score(d);
+        saveResult(d, 'corrected');
+        console.log(`  corrected ${d.p.athlete} (${d.p.poomsae}): ${showPoints(d.result!.final)}`);
+        return true;
+      }
+      case 'void': {
+        const key = doneKey(msg.categoryId, msg.slot);
+        const d = done.get(key);
+        if (!d) return false;
+        done.delete(key);
+        if (current === d) current = null;
+        store.append({ t: 'void', categoryId: msg.categoryId, slot: msg.slot });
+        console.log(`  withdrawn: ${d.p.athlete} (${d.p.poomsae}); to be performed again`);
+        return true;
+      }
+      case 'newTournament': {
+        if (current && current.phase !== 'done') return false;
+        newTournament();
         return true;
       }
     }
@@ -559,6 +773,16 @@ server.on('error', onServerError);
 wss.on('error', onServerError);
 
 async function start() {
+  const lines = store.read();
+  if (lines.length) {
+    const scored = replay(lines);
+    console.log(`resumed ${store.name}: ${categories.length} categories, ${scored} performances scored`);
+  } else {
+    store.append({ t: 'tournament', session: SESSION });
+    store.append({ t: 'settings', settings });
+    console.log(`new tournament: ${store.name}`);
+  }
+  console.log(`  record: ${store.dir}`);
   PRIMARY_IP = await detectPrimaryIPv4();
   server.listen(PORT, '0.0.0.0', () => {
     const list = lanCandidates(PRIMARY_IP);

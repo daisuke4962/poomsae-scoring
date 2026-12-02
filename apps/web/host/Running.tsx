@@ -1,12 +1,14 @@
 // The performance under way: call, ready, Shi-jak, the recorder's timer and deductions, the result.
 // With nothing under way it offers the next athlete of the chosen category.
+import { useState } from 'react';
 import {
   recorderTotal,
-  type CategoryView, type ClientMessage, type HostView, type PerformanceView, type RecorderDeductions, type ResultView,
+  type CategoryView, type ClientMessage, type HostView, type PerformanceView, type RecorderDeductions, type ResultView, type Seat,
 } from '@poomsae-scoring/shared';
 import { fmt, type Dict } from '../src/i18n';
 import { partLabel, points, tenths } from '../src/format';
 import { Timer } from '../src/Timer';
+import { SheetTable, useSheetCells } from './SheetEditor';
 
 type Send = (m: ClientMessage) => void;
 
@@ -47,12 +49,47 @@ export function PerformanceCard({ t, view, category, send }: { t: Dict; view: Ho
             : <span className="big-note">{fmt(t.sentCount, { n: p.sentSeats.length, total })}</span>}
         </div>
       )}
+      {p.phase === 'scoring' && <TypeIn t={t} p={p} view={view} send={send} />}
       {p.phase !== 'ready' && <Recorder t={t} p={p} send={send} />}
       {p.result && <Result t={t} result={p.result} />}
       {p.phase === 'done' ? nextUp : (
         <button className="btn sm ghost" onClick={() => { if (confirm(fmt(t.confirmCancel, { athlete: p.athlete }))) send({ type: 'cancel' }); }}>{t.cancel}</button>
       )}
     </section>
+  );
+}
+
+/** For a judge whose phone has failed: the host types in the paper sheet for that seat. */
+function TypeIn({ t, p, view, send }: { t: Dict; p: PerformanceView; view: HostView; send: Send }) {
+  const [seat, setSeat] = useState<Seat | null>(null);
+  const open = p.seats.filter(s => !p.sentSeats.includes(s));
+  if (!open.length) return null;
+  const judgeName = (s: Seat) => view.judges.find(j => j.id === view.panel.seats.find(x => x.seat === s)?.judgeId)?.name ?? '';
+  return (
+    <div className="type-in">
+      <div className="row small">
+        <span className="muted">{t.typeIn}</span>
+        {open.map(s => <button key={s} className="chip" aria-pressed={seat === s} onClick={() => setSeat(seat === s ? null : s)}>{s}</button>)}
+      </div>
+      {seat && open.includes(seat) && (
+        <HandEntry key={seat} t={t} seat={seat} judgeName={judgeName(seat)}
+          onEnter={sheet => { send({ type: 'enterScore', seat, sheet }); setSeat(null); }} />
+      )}
+    </div>
+  );
+}
+
+function HandEntry({ t, seat, judgeName, onEnter }: {
+  t: Dict; seat: Seat; judgeName: string; onEnter: (sheet: { accuracy: number; presentation: [number, number, number] }) => void;
+}) {
+  const rows = [{ seat, judgeName, sheet: null }];
+  const { cells, set, sheets, valid } = useSheetCells(rows);
+  return (
+    <form className="form" onSubmit={e => { e.preventDefault(); if (valid) onEnter(sheets[0].sheet); }}>
+      <SheetTable t={t} rows={rows} cells={cells} set={set} />
+      {!valid && <p className="muted small">{t.sheetRule}</p>}
+      <button className="btn primary" type="submit" disabled={!valid}>{t.enter}</button>
+    </form>
   );
 }
 
@@ -105,7 +142,7 @@ export function Result({ t, result }: { t: Dict; result: ResultView }) {
           {result.seats.map(s => (
             <tr key={s.seat}>
               <td><b>{s.seat}</b></td>
-              <td>{s.judgeName}</td>
+              <td>{s.judgeName}{s.byHost && <span className="warn-text small"> · {t.byHost}</span>}</td>
               <td className={s.droppedAccuracy ? 'dropped' : ''}>{tenths(s.accuracy)}</td>
               <td className={s.droppedPresentation ? 'dropped' : ''}>{tenths(s.presentation)}</td>
             </tr>

@@ -16,13 +16,13 @@ The venue mode is done:
 - The record. Everything is written as it happens to one file per tournament (JSON Lines in `data/tournaments`, or `PS_DATA_DIR`), only ever appended to. A restart carries on from it, with the same QR code, so the judges' phones reconnect by themselves. The host can type in a seat's score from a paper sheet when a phone fails, correct a scored performance (each correction is a new revision; the earlier ones stay as the history), or withdraw a score so the athlete performs again. Scores (one row per seat) and rankings export as CSV that Excel opens directly. Phones' keys are kept only as hashes.
 - The Windows app. It runs the server and opens the host screen; with a second monitor connected, the results screen goes full screen there by itself. A Windows installer, updated from this repository's releases. The host screen has a short how-to (the 使い方 / How to use button).
 
-Not yet released: there is no release on GitHub yet, so the app's update check finds nothing. Online mode comes next.
+Download: https://github.com/daisuke4962/poomsae-scoring/releases/latest (the `.exe` only). Online mode comes next.
 
 ## Using it at a tournament
 
 The host screen's How to use button shows the same steps.
 
-1. **Before the day.** Install Poomsae Scoring on the host PC (`PoomsaeScoring-Setup-<version>.exe` from the releases; Windows may warn that the publisher is unknown: More info, then Run anyway). Enter the tournament name and the categories. Athletes can be pasted from a spreadsheet; the order can be drawn by lot.
+1. **Before the day.** Install Poomsae Scoring on the host PC (`PoomsaeScoring-Setup-<version>.exe` from [the releases](https://github.com/daisuke4962/poomsae-scoring/releases/latest); Windows may warn that the publisher is unknown: More info, then Run anyway). Enter the tournament name and the categories. Athletes can be pasted from a spreadsheet; the order can be drawn by lot.
 2. **At the venue.** Switch on the Wi-Fi router and connect the PC to it. No internet is needed, but the router's client isolation (privacy separator) must be off. Connect the results monitor; the results screen goes full screen on it (or menu: Results screen; F11 or Esc toggles full screen). Judges join the Wi-Fi, scan the QR code and enter their name; approve each one, then fill the panel's seats. Ask the judges to turn off auto-lock.
 3. **Each performance.** Call the athlete, press Shi-jak when every seat is ready, Ba-ro when the performance ends. Over the time limit takes 0.3 by itself; count boundary exits with +. The result shows once every seat has sent.
 4. **When something goes wrong.** A phone fails: the judge scores on paper and you type it in for that seat. A wrong score: Correct, in the category's order list (every correction stays in the history), or withdraw it so the athlete performs again. The PC stops: start the app again; it carries on and the phones reconnect. Level on every count: set a re-performance on the Ranking tab.
@@ -32,7 +32,7 @@ The host screen's How to use button shows the same steps.
 
 ホスト画面の「使い方」ボタンでも同じ手順が見られます。
 
-1. **前日までに**　ホストのパソコンに Poomsae Scoring を入れる（リリースの `PoomsaeScoring-Setup-<版>.exe`。「発行元が不明」と出たら「詳細情報」→「実行」）。大会名とカテゴリを登録する。選手は Excel から貼り付けられ、順番は抽選もできる。
+1. **前日までに**　ホストのパソコンに Poomsae Scoring を入れる（[リリース](https://github.com/daisuke4962/poomsae-scoring/releases/latest)の `PoomsaeScoring-Setup-<版>.exe`。「発行元が不明」と出たら「詳細情報」→「実行」）。大会名とカテゴリを登録する。選手は Excel から貼り付けられ、順番は抽選もできる。
 2. **会場で**　Wi-Fiルータの電源を入れ、パソコンをつなぐ。インターネットは要らないが、ルータのプライバシーセパレーター（端末同士の通信を止める機能）は切っておく。結果用のモニターをつなぐと結果画面が全画面で出る（メニューの「結果画面」でも出せる。F11 か Esc で全画面の切り替え）。審判は Wi-Fi につなぎ、QR コードを読み取って名前を入れる。一人ずつ「承認」して、パネルの席に入れる。スマホの自動ロックは切ってもらう。
 3. **演技ごとに**　選手を「呼ぶ」。全員が準備OKなら「Shi-jak」、演技が終わったら「Ba-ro」。制限時間を超えると自動で −0.3、場外は ＋ で数える。全員が送ると結果が出る。
 4. **困ったとき**　スマホが動かない：紙に採点してもらい、その席を「紙から入力」。点数の誤り：カテゴリの演技順の「訂正」（直した記録は履歴に残る）、演技をやり直すなら「この点数を取り消す」。パソコンが止まった：アプリを起動し直せば続きから始まり、スマホもつながり直す。すべてで同点：順位タブの「再演技を組む」。

@@ -13,6 +13,7 @@ import { useLang, fmt, errorText, type Dict } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
 import { PerformanceCard } from './Running';
 import { CategoriesCard, TournamentCard } from './Tournament';
+import { CourtFlowCard } from './CourtFlow';
 import { PracticeCard, PracticeDisplayCard, PracticeRecordCard, PracticeSummaryCard } from './Practice';
 import '../src/styles.css';
 
@@ -90,6 +91,7 @@ function App() {
             <Judges t={t} judges={view.judges} approve={(judgeId, ok) => send({ type: 'approve', judgeId, ok })} />
             <Panel t={t} view={view} setPanel={(size, judgeIds) => send({ type: 'setPanel', size, judgeIds })} />
             <TournamentCard t={t} settings={view.settings} record={view.record} busy={!!view.performance && view.performance.phase !== 'done'} send={send} />
+            <CourtFlowCard t={t} cf={view.courtFlow} select={setSelectedId} send={send} />
           </div>
           <div className="col">
             <PerformanceCard t={t} view={view} category={selected} send={send} />

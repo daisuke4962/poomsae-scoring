@@ -6,6 +6,7 @@
 import {
   rank, scoreRound, type Combine, type DecidedBy, type Frac, type PanelMethod, type PerformanceScore, type RoundScore,
 } from './score.ts';
+import type { CfLink } from './courtflow.ts';
 
 export interface Settings {
   name: string;                                // the tournament's name, shown on the host screen
@@ -49,6 +50,8 @@ export interface Category {
   reruns: Rerun[];
   /** Online: each performance's YouTube link as the host pasted it, by slot key. */
   videos?: Record<string, string>;
+  /** Read in from Court Flow: the athletes and their order come from there, and the scores go back. */
+  cf?: CfLink;
 }
 
 /** One performance to be called: an athlete and one of the category's poomsae, or a re-performance. */

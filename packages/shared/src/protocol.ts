@@ -10,7 +10,7 @@ import type { Video } from './youtube.ts';
 import type { Diff, JudgeSummary, Official } from './practice.ts';
 
 /** Raised whenever a message changes shape. A page from an older build is told to reload. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Panel sizes: a referee plus 2, 4 or 6 judges. The referee scores too. */
 export type PanelSize = 3 | 5 | 7;
@@ -142,6 +142,44 @@ export interface CategoryView extends Category {
   started: boolean;
   slots: SlotView[];
   ranking: RankRow[];
+  /** Read in from Court Flow, and the athletes or their order there have changed since. */
+  cfChanged: boolean;
+}
+
+/**
+ * The link to Court Flow (the HQ app) and what it has for this court.
+ * off:         not linked
+ * connecting:  linked, nothing read yet
+ * ok:          read in the last few seconds
+ * unreachable: no answer (Court Flow closed, another network, a wrong address)
+ * forbidden:   Court Flow refused the key (it was made new there): paste the new link
+ * old:         that Court Flow is too old to take the scores
+ */
+export type CourtFlowStatus = 'off' | 'connecting' | 'ok' | 'unreachable' | 'forbidden' | 'old';
+
+export interface CourtFlowItem {
+  catId: string;
+  name: string;
+  count: number;
+  drawn: boolean;
+  locked: boolean;
+  /** The category here read in from it, if any. */
+  categoryId: string | null;
+}
+
+export interface CourtFlowView {
+  link: { base: string; court: number; dayId: string } | null;
+  status: CourtFlowStatus;
+  version: string;                             // Court Flow's version, once read
+  file: string;                                // Court Flow's tournament record
+  /** Court Flow takes results only at HQ (its setting): scores cannot be sent from here. */
+  hqOnly: boolean;
+  days: { id: string; label: string }[];
+  courts: number;
+  list: CourtFlowItem[];
+  /** Scores not yet in Court Flow (null: not known, as Court Flow has not been read since this app started), and why the last one was refused, if it was. */
+  pending: number | null;
+  refused: string | null;
 }
 
 /** What the results screen shows: the performance under way, or a category's ranking. */
@@ -201,6 +239,7 @@ export interface HostView {
   performance: PerformanceView | null;
   showing: Showing;
   record: string;                              // the file this tournament is written to
+  courtFlow: CourtFlowView;
 }
 
 export interface JudgeView {
@@ -275,6 +314,11 @@ export type ClientMessage =
   | { type: 'deleteRerun'; categoryId: string; index: number }
   | { type: 'setVideos'; categoryId: string; videos: Record<string, string> }   // slot key -> YouTube link ('' removes)
   | { type: 'setOnline'; on: boolean }
+  // host: Court Flow
+  | { type: 'cfLink'; link: string; court: number }           // the staff link from Court Flow; '' unlinks
+  | { type: 'cfWhere'; court: number; dayId: string }
+  | { type: 'cfImport'; catId: string; poomsae: string[]; order: OrderMode }
+  | { type: 'cfReload'; categoryId: string }                  // take the athletes and order again, before it starts
   // host: running a performance
   | { type: 'call'; categoryId: string; slot: string }
   | { type: 'start' }
@@ -304,7 +348,8 @@ export type ErrorCode =
   | 'badSheet'        // a score outside the rules
   | 'notOpen'         // the performance is not open for that
   | 'alreadySent'     // a different score was already sent for this seat
-  | 'badOfficial';    // an official score that is not a number in range
+  | 'badOfficial'     // an official score that is not a number in range
+  | 'cfLink';         // not a Court Flow staff link
 
 export type ServerMessage =
   | { type: 'pong' }

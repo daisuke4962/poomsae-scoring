@@ -18,11 +18,12 @@ import { detectPrimaryIPv4, isLoopback, lanCandidates } from './net.ts';
 import { Store, type Line, type PracticeEntry as PracticeLine, type SavedSeat } from './store.ts';
 import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
 import { practiceCsv, rankingCsv, resultsCsv, type CsvLang } from './csv.ts';
+import { CourtFlowLink } from './courtflow.ts';
 import {
   PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
   droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
   showPoints, slotsFor, videoOf, diffOf, itemSpreads, letterOf, meanOf, parseOfficial, spreadOf, summarize, compare,
-  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX,
+  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX, cfCategory, cfSig, cfWanted, parseStaffLink,
   type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
   type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
   type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
@@ -273,6 +274,22 @@ function scoresOf(c: Category): Map<string, PerformanceScore> {
 
 const rankingOf = (c: Category) => rankCategory(c, scoresOf(c), settings.combine);
 
+// Court Flow (the HQ app): categories read in from it send their scores back.
+const courtFlow = new CourtFlowLink(DATA_DIR, () => categories, rankingOf, () => void pushAll());
+let cfWantedSig = '';
+/** Sends to Court Flow straight away when a linked category's scores or places have changed. */
+function cfKick() {
+  if (!courtFlow.config) return;
+  const sig = JSON.stringify(categories.filter(c => c.cf).map(c => cfWanted(c, rankingOf(c))));
+  if (sig !== cfWantedSig) { cfWantedSig = sig; courtFlow.soon(); }
+}
+/** Whether Court Flow's athletes or order for a linked category differ from what was read in. */
+function cfChanged(c: Category): boolean {
+  if (!c.cf || !courtFlow.cf) return false;
+  const x = cfCategory(courtFlow.cf, c.cf.catId);
+  return !!x && cfSig(x.athletes) !== c.cf.sig;
+}
+
 function categoryView(c: Category): CategoryView {
   const byId = new Map(c.athletes.map(a => [a.id, a]));
   return {
@@ -291,6 +308,7 @@ function categoryView(c: Category): CategoryView {
       };
     }),
     ranking: rankingOf(c),
+    cfChanged: cfChanged(c),
   };
 }
 
@@ -322,6 +340,7 @@ async function hostView(): Promise<HostView> {
     },
     showing,
     record: store.name,
+    courtFlow: courtFlow.view(),
   };
 }
 
@@ -365,6 +384,7 @@ function send(ws: WebSocket, msg: ServerMessage) {
 
 /** Every screen is shown where things stand after each change. */
 async function pushAll() {
+  cfKick();
   const hv = await hostView();
   for (const ws of hosts) send(ws, { type: 'host', view: hv });
   const dv = displayView();
@@ -791,7 +811,9 @@ wss.on('connection', (ws, req) => {
         const c = categories.find(x => x.id === msg.id);
         // Once a performance is called, the athletes and poomsae must stay as they were.
         if (!c || started(c)) return false;
-        c.videos = carryVideos(c, input.athletes);
+        // Read in from Court Flow: the athletes and their order are Court Flow's (cfReload takes them again).
+        if (c.cf) input.athletes = c.athletes;
+        else c.videos = carryVideos(c, input.athletes);
         Object.assign(c, input, { reruns: [] });
         saveCategory(c);
         return true;
@@ -817,7 +839,7 @@ wss.on('connection', (ws, req) => {
       }
       case 'draw': {
         const c = categories.find(x => x.id === msg.categoryId);
-        if (!c || started(c)) return false;
+        if (!c || started(c) || c.cf) return false;      // Court Flow's categories keep its draw
         c.athletes = drawOrder(c.athletes, n => randomInt(n));
         saveCategory(c);
         console.log(`draw for ${c.name}: ${c.athletes.map(a => a.name).join(', ')}`);
@@ -861,6 +883,46 @@ wss.on('connection', (ws, req) => {
         saveCategory(c);
         // An athlete already called but not yet started gets the new video too.
         if (current && current.p.categoryId === c.id && current.phase === 'ready') current.p.video = videoOf(videos[current.p.slot]);
+        return true;
+      }
+      case 'cfLink': {
+        const text = clean(msg.link, 400);
+        if (!text) { courtFlow.unlink(); return true; }
+        const link = parseStaffLink(text);
+        if (!link) return fail('cfLink');
+        courtFlow.link(link.base, link.key, link.court ?? (Math.floor(Number(msg.court)) || 0));
+        return true;
+      }
+      case 'cfWhere': {
+        courtFlow.where(Number(msg.court), clean(msg.dayId, 40));
+        return true;
+      }
+      case 'cfImport': {
+        const x = courtFlow.cf && cfCategory(courtFlow.cf, String(msg.catId));
+        if (!x || !x.athletes.length || categories.some(c => c.cf?.catId === x.catId)) return false;
+        const input = categoryFrom({ name: x.name, poomsae: msg.poomsae, order: msg.order, athletes: [] });
+        if (!input) return false;
+        const athletes = x.athletes.map(a => ({ id: newId(4), name: a.name, affiliation: a.affiliation }));
+        const c: Category = {
+          id: newId(), ...input, athletes, reruns: [],
+          cf: { catId: x.catId, entries: Object.fromEntries(athletes.map((a, i) => [a.id, x.athletes[i].entryId])), sig: cfSig(x.athletes) },
+        };
+        categories.push(c);
+        saveCategory(c);
+        console.log(`category read in from Court Flow: ${c.name} (${athletes.length} athletes, ${c.poomsae.join(' / ')})`);
+        return true;
+      }
+      case 'cfReload': {
+        const c = categories.find(x => x.id === msg.categoryId);
+        const x = c?.cf && courtFlow.cf && cfCategory(courtFlow.cf, c.cf.catId);
+        if (!c || !x || started(c)) return false;
+        const athletes = x.athletes.map(a => ({ id: newId(4), name: a.name, affiliation: a.affiliation }));
+        c.videos = carryVideos(c, athletes);
+        c.athletes = athletes;
+        c.reruns = [];
+        c.cf = { catId: x.catId, entries: Object.fromEntries(athletes.map((a, i) => [a.id, x.athletes[i].entryId])), sig: cfSig(x.athletes) };
+        saveCategory(c);
+        console.log(`category read again from Court Flow: ${c.name} (${athletes.length} athletes)`);
         return true;
       }
       case 'setOnline': {

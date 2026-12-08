@@ -99,7 +99,7 @@ export function CategoriesCard({ t, view, selected, select, send }: {
               </div>
             </div>
             <button className="btn sm" disabled={selected.started} onClick={() => setEditing(selected)}>{t.edit}</button>
-            <button className="btn sm" disabled={selected.started || selected.athletes.length < 2}
+            <button className="btn sm" disabled={selected.started || selected.athletes.length < 2 || !!selected.cf}
               onClick={() => { if (confirm(fmt(t.confirmDraw, { name: selected.name }))) send({ type: 'draw', categoryId: selected.id }); }}>{t.draw}</button>
             <button className="btn sm" onClick={() => {
               const name = prompt(t.categoryName, selected.name);
@@ -109,6 +109,15 @@ export function CategoriesCard({ t, view, selected, select, send }: {
               onClick={() => { if (confirm(fmt(t.confirmDelete, { name: selected.name }))) send({ type: 'deleteCategory', id: selected.id }); }}>{t.remove}</button>
           </div>
           {selected.started && <p className="muted small">{t.startedNote}</p>}
+          {selected.cf && <p className="muted small">{t.cfTag}</p>}
+          {selected.cfChanged && (selected.started
+            ? <div className="msg info">{t.cfChangedAfter}</div>
+            : (
+              <div className="msg info row">
+                <span className="grow">{t.cfChangedBefore}</span>
+                <button className="btn sm" onClick={() => send({ type: 'cfReload', categoryId: selected.id })}>{t.cfReload}</button>
+              </div>
+            ))}
           <div className="seg">
             <button aria-pressed={tab === 'order'} onClick={() => setTab('order')}>{t.orderTab}</button>
             <button aria-pressed={tab === 'ranking'} onClick={() => setTab('ranking')}>{t.rankingTab}</button>
@@ -166,8 +175,8 @@ function CategoryForm({ t, initial, onSave, onClose }: {
         </div>
       )}
       <label className="lbl">{t.athletes} · {fmt(t.athleteCount, { n: athletes.length })}
-        <textarea className="field area" rows={8} value={text} onChange={e => setText(e.target.value)} />
-        <span className="small">{t.athletesHint}</span>
+        <textarea className="field area" rows={8} value={text} readOnly={!!initial?.cf} onChange={e => setText(e.target.value)} />
+        <span className="small">{initial?.cf ? t.cfAthletesFixed : t.athletesHint}</span>
       </label>
       <div className="row">
         <button className="btn primary" type="submit" disabled={!ok}>{t.save}</button>

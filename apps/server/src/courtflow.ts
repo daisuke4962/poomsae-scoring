@@ -1,7 +1,9 @@
-// The link to Court Flow: reads its record every few seconds with the staff link (address and key), and
-// sends the scores of the categories read in from it. Nothing waits in a queue: on every round the
+// The link to Court Flow: registers this PC with a staff link from Court Flow (one device per link; Court
+// Flow decides the court), then reads its record every few seconds and sends the scores of the categories
+// read in from it. Nothing waits in a queue: on every round the
 // scores Court Flow should have are compared with what it has, and what differs is sent. So a score
 // made while Court Flow was out of reach goes as soon as it answers again, and a correction goes too.
+import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -9,7 +11,9 @@ import {
   type CfReply, type CfState, type Category, type CourtFlowStatus, type CourtFlowView, type RankRow,
 } from '@poomsae-scoring/shared';
 
-export interface CfConfig { base: string; key: string; court: number; dayId: string }
+/** token: the invitation and this PC's secret ("<invitation>.<64 hex>"), sent as a bearer token; Court Flow
+ *  keeps only its hash. paired: Court Flow has registered it. court: the one Court Flow gave (from 0). */
+export interface CfConfig { base: string; token: string; paired: boolean; court: number; dayId: string }
 
 const POLL_MS = 3000;
 const TIMEOUT_MS = 2500;
@@ -39,7 +43,10 @@ export class CourtFlowLink {
     this.file = join(dataDir, 'courtflow.json');
     try {
       const c = JSON.parse(readFileSync(this.file, 'utf8')) as CfConfig;
-      if (typeof c.base === 'string' && typeof c.key === 'string') this.config = { base: c.base, key: c.key, court: Number(c.court) || 0, dayId: String(c.dayId ?? '') };
+      // A link saved by 0.4.0 (with a shared key) does not work with Court Flow 0.5.0: it is dropped.
+      if (typeof c.base === 'string' && typeof c.token === 'string') {
+        this.config = { base: c.base, token: c.token, paired: !!c.paired, court: Number(c.court) || 0, dayId: String(c.dayId ?? '') };
+      }
     } catch { /* not linked */ }
     if (this.config) this.start();
   }
@@ -48,11 +55,11 @@ export class CourtFlowLink {
     try { writeFileSync(this.file, JSON.stringify(this.config)); } catch (e) { console.error('Court Flow link: could not save', e); }
   }
 
-  link(base: string, key: string, court: number) {
-    this.config = { base, key, court: Math.max(0, court), dayId: '' };
+  link(base: string, invite: string) {
+    this.config = { base, token: `${invite}.${randomBytes(32).toString('hex')}`, paired: false, court: 0, dayId: '' };
     this.cf = null; this.version = ''; this.refused = null; this.pending = 0;
     this.save();
-    console.log(`Court Flow linked: ${base}, court ${court + 1}`);
+    console.log(`Court Flow linked: ${base}`);
     this.start();
   }
 
@@ -64,9 +71,10 @@ export class CourtFlowLink {
     console.log('Court Flow unlinked');
   }
 
-  where(court: number, dayId: string) {
+  /** The day to show. The court is Court Flow's to say. */
+  where(dayId: string) {
     if (!this.config) return;
-    this.config = { ...this.config, court: Math.max(0, Math.min(40, Math.floor(court) || 0)), dayId };
+    this.config = { ...this.config, dayId };
     this.save();
   }
 
@@ -95,7 +103,7 @@ export class CourtFlowLink {
     try {
       const res = await fetch(`${c.base}${path}`, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+        headers: { authorization: `Bearer ${c.token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -110,18 +118,24 @@ export class CourtFlowLink {
     this.version = r.app;
     this.cfFile = r.file;
     this.clock = { cf: r.now, at: Date.now() };
+    const c = this.config;
+    if (c && r.role?.kind === 'court' && r.role.court !== c.court) { this.config = { ...c, court: r.role.court }; this.save(); }
   }
 
   private async round() {
     const c = this.config!;
-    const got = await this.call(`/api/staff/state?k=${encodeURIComponent(c.key)}`);
-    if (this.config !== c) return;                 // unlinked or linked elsewhere meanwhile
+    // The first time, the link is registered (Court Flow binds it to this PC's secret); after that, read.
+    const got = c.paired ? await this.call('/api/staff/state') : await this.call('/api/staff/pair', {});
+    if (this.config?.token !== c.token) return;    // unlinked or linked elsewhere meanwhile
     const r = got?.json as CfReply | null;
     if (got?.status === 200 && r?.state?.categories) {
+      if (!c.paired) { this.config = { ...this.config, paired: true }; this.save(); console.log('Court Flow: this PC is registered'); }
       this.take(r);
-      this.status = cfVersionOk(r.app) ? 'ok' : 'old';
+      this.status = !cfVersionOk(r.app) || !r.role ? 'old' : r.role.kind !== 'court' ? 'notCourt' : 'ok';
+    } else if (got && (got.status === 403 || got.status === 404)) {
+      this.status = c.paired ? 'forbidden' : 'taken';
     } else {
-      this.status = got && (got.status === 403 || got.status === 404) ? 'forbidden' : 'unreachable';
+      this.status = 'unreachable';
     }
     if (this.status === 'ok') await this.send();
     else this.pending = this.todo().length;        // against what Court Flow had when last read
@@ -151,11 +165,12 @@ export class CourtFlowLink {
     if (this.cf!.settings.resultEntry === 'hq') return;
     for (const s of todo) {
       const action = { t: 'score', categoryId: s.catId, entryId: s.entryId, score: s.score, at: this.cfNow(), ...(s.tb !== undefined ? { tb: s.tb } : {}) };
-      const got = await this.call('/api/staff/act', { k: this.config!.key, action });
+      const got = await this.call('/api/staff/act', { action });
       if (!got) { this.status = 'unreachable'; return; }
       const j = got.json as (CfReply & { error?: string; refusal?: { code: string; detail?: string[] }; reply?: CfReply }) | null;
       if (got.status !== 200) {
-        // notLocked: the draw is not locked at HQ yet; hqOnly: results are HQ's; entry: the athlete moved.
+        // notLocked: the draw is not locked at HQ yet; hqOnly: results are HQ's; entry: the athlete moved;
+        // wrongRole: the category is no longer on this court at HQ.
         this.refused = j?.refusal?.detail?.[0] ?? j?.error ?? String(got.status);
         if (got.status === 403 && j?.error === 'forbidden') this.status = 'forbidden';
         if (j?.reply?.state) this.take(j.reply);

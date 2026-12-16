@@ -15,8 +15,8 @@ export function CourtFlowCard({ t, cf, select, send }: { t: Dict; cf: CourtFlowV
       <section className="card">
         <h2>{t.cfCard}</h2>
         <p className="help">{t.cfIntro}</p>
-        <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) send({ type: 'cfLink', link: text, court: 0 }); }}>
-          <input className="field grow" value={text} placeholder="http://192.168.…:8790/staff/?k=…&court=1" aria-label={t.cfLinkLabel}
+        <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) { send({ type: 'cfLink', link: text }); setText(''); } }}>
+          <input className="field grow" value={text} placeholder="http://192.168.…:8790/staff/#…" aria-label={t.cfLinkLabel}
             onChange={e => setText(e.target.value)} />
           <button className="btn primary" type="submit" disabled={!text.trim()}>{t.cfConnect}</button>
         </form>
@@ -28,21 +28,23 @@ export function CourtFlowCard({ t, cf, select, send }: { t: Dict; cf: CourtFlowV
   const status = cf.status === 'ok' ? fmt(t.cfOk, { v: cf.version })
     : cf.status === 'connecting' ? t.cfConnecting
     : cf.status === 'forbidden' ? t.cfForbidden
+    : cf.status === 'taken' ? t.cfTaken
+    : cf.status === 'notCourt' ? t.cfNotCourt
     : cf.status === 'old' ? fmt(t.cfOld, { v: cf.version })
     : t.cfUnreachable;
-  const why = cf.refused === 'notLocked' ? t.cfWhyNotLocked : cf.refused === 'entry' ? t.cfWhyEntry : cf.refused;
+  const why = cf.refused === 'notLocked' ? t.cfWhyNotLocked : cf.refused === 'entry' ? t.cfWhyEntry : cf.refused === 'wrongRole' ? t.cfWhyWrongRole : cf.refused;
 
   return (
     <section className="card">
       <h2>{t.cfCard}</h2>
       <div className="row">
         <span className="grow"><span className={'dot' + (cf.status === 'ok' ? ' on' : '')} /> {status}</span>
-        <button className="btn sm ghost" onClick={() => { if (confirm(t.cfConfirmDisconnect)) send({ type: 'cfLink', link: '', court: 0 }); }}>{t.cfDisconnect}</button>
+        <button className="btn sm ghost" onClick={() => { if (confirm(t.cfConfirmDisconnect)) send({ type: 'cfLink', link: '' }); }}>{t.cfDisconnect}</button>
       </div>
       <div className="muted small">{link.base}{cf.file && ` · ${fmt(t.cfFile, { file: cf.file })}`}</div>
       {cf.status !== 'ok' && cf.status !== 'connecting' && <Pending t={t} n={cf.pending} />}
-      {cf.status === 'forbidden' && (
-        <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) { send({ type: 'cfLink', link: text, court: link.court }); setText(''); } }}>
+      {(cf.status === 'forbidden' || cf.status === 'taken' || cf.status === 'notCourt') && (
+        <form className="row" onSubmit={e => { e.preventDefault(); if (text.trim()) { send({ type: 'cfLink', link: text }); setText(''); } }}>
           <input className="field grow" value={text} aria-label={t.cfLinkLabel} onChange={e => setText(e.target.value)} />
           <button className="btn primary" type="submit" disabled={!text.trim()}>{t.cfConnect}</button>
         </form>
@@ -52,16 +54,12 @@ export function CourtFlowCard({ t, cf, select, send }: { t: Dict; cf: CourtFlowV
           <div className="row">
             {cf.days.length > 1 && (
               <label className="lbl">{t.cfDay}
-                <select className="field" value={link.dayId} onChange={e => send({ type: 'cfWhere', court: link.court, dayId: e.target.value })}>
+                <select className="field" value={link.dayId} onChange={e => send({ type: 'cfWhere', dayId: e.target.value })}>
                   {cf.days.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
                 </select>
               </label>
             )}
-            <label className="lbl">{t.cfCourt}
-              <select className="field" value={link.court} onChange={e => send({ type: 'cfWhere', court: Number(e.target.value), dayId: link.dayId })}>
-                {Array.from({ length: Math.max(cf.courts, link.court + 1) }, (_, c) => <option key={c} value={c}>{fmt(t.cfCourtN, { n: c + 1 })}</option>)}
-              </select>
-            </label>
+            <span className="lbl">{t.cfCourt} <b>{fmt(t.cfCourtN, { n: link.court + 1 })}</b> <span className="muted small">{t.cfCourtFromCf}</span></span>
           </div>
           {cf.hqOnly && <div className="msg info">{t.cfHqOnly}</div>}
           {cf.refused && <div className="msg err">{fmt(t.cfRefused, { why: why ?? '' })}</div>}

@@ -155,7 +155,9 @@ export interface CategoryView extends Category {
  * forbidden:   Court Flow refused the key (it was made new there): paste the new link
  * old:         that Court Flow is too old to take the scores
  */
-export type CourtFlowStatus = 'off' | 'connecting' | 'ok' | 'unreachable' | 'forbidden' | 'old';
+/** forbidden: Court Flow no longer knows this PC (its link was issued again or removed). taken: the link was
+ *  already registered by another device. notCourt: the link is not a court's (waiting area, reception, awards). */
+export type CourtFlowStatus = 'off' | 'connecting' | 'ok' | 'unreachable' | 'forbidden' | 'taken' | 'notCourt' | 'old';
 
 export interface CourtFlowItem {
   catId: string;
@@ -315,8 +317,8 @@ export type ClientMessage =
   | { type: 'setVideos'; categoryId: string; videos: Record<string, string> }   // slot key -> YouTube link ('' removes)
   | { type: 'setOnline'; on: boolean }
   // host: Court Flow
-  | { type: 'cfLink'; link: string; court: number }           // the staff link from Court Flow; '' unlinks
-  | { type: 'cfWhere'; court: number; dayId: string }
+  | { type: 'cfLink'; link: string }           // the staff link from Court Flow; '' unlinks
+  | { type: 'cfWhere'; dayId: string }                         // the day shown; the court is Court Flow's
   | { type: 'cfImport'; catId: string; poomsae: string[]; order: OrderMode }
   | { type: 'cfReload'; categoryId: string }                  // take the athletes and order again, before it starts
   // host: running a performance
@@ -349,7 +351,8 @@ export type ErrorCode =
   | 'notOpen'         // the performance is not open for that
   | 'alreadySent'     // a different score was already sent for this seat
   | 'badOfficial'     // an official score that is not a number in range
-  | 'cfLink';         // not a Court Flow staff link
+  | 'cfLink'          // not a Court Flow staff link
+  | 'cfOldLink';      // a staff link from a Court Flow too old for this app
 
 export type ServerMessage =
   | { type: 'pong' }

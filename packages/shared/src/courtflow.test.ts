@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cfCategory, cfCourtList, cfCourts, cfSig, cfToday, cfToSend, cfVersionOk, cfWanted, parseStaffLink, type CfState,
+  cfCategory, cfCourtList, cfCourts, cfSig, cfToday, cfToSend, cfVersionOk, cfWanted, oldStaffLink, parseStaffLink, type CfState,
 } from './courtflow.ts';
 import type { Category, RankRow } from './event.ts';
 import { frac } from './score.ts';
@@ -35,17 +35,23 @@ const cf = (): CfState => ({
   scores: {},
 });
 
-test('the staff link gives the address and the key', () => {
-  assert.deepEqual(parseStaffLink(' http://192.168.10.5:8790/staff/?k=abcDEF123_-xyz&court=2 '), { base: 'http://192.168.10.5:8790', key: 'abcDEF123_-xyz', court: 1 });
-  assert.deepEqual(parseStaffLink('http://localhost:8790/staff/?k=abcDEF123_-xyz&view=waiting'), { base: 'http://localhost:8790', key: 'abcDEF123_-xyz', court: null });
-  assert.equal(parseStaffLink('http://192.168.10.5:8790/view/'), null);
-  assert.equal(parseStaffLink('file:///c:/x?k=abcdefghijk'), null);
+test('the staff link gives the address and the invitation', () => {
+  const inv = 'abcDEF123_-xyzabcDEF123_-xyz0123';
+  assert.deepEqual(parseStaffLink(` http://192.168.10.5:8790/staff/#${inv} `), { base: 'http://192.168.10.5:8790', invite: inv });
+  assert.deepEqual(parseStaffLink(`http://localhost:8790/staff#${inv}`), { base: 'http://localhost:8790', invite: inv });
+  assert.equal(parseStaffLink('http://192.168.10.5:8790/staff/#short'), null);
+  assert.equal(parseStaffLink(`http://192.168.10.5:8790/view/#${inv}`), null);
+  assert.equal(parseStaffLink('http://192.168.10.5:8790/staff/?k=abcDEF123_-xyz&court=2'), null);
+  assert.equal(oldStaffLink('http://192.168.10.5:8790/staff/?k=abcDEF123_-xyz&court=2'), true);
+  assert.equal(oldStaffLink(`http://192.168.10.5:8790/staff/#${inv}`), false);
+  assert.equal(parseStaffLink(`file:///c:/staff/#${inv}`), null);
   assert.equal(parseStaffLink('not a link'), null);
 });
 
-test('Court Flow 0.4.0 or later, or a build from source', () => {
+test('Court Flow 0.5.0 or later, or a build from source', () => {
   assert.equal(cfVersionOk('0.3.0'), false);
-  assert.equal(cfVersionOk('0.4.0'), true);
+  assert.equal(cfVersionOk('0.4.0'), false);
+  assert.equal(cfVersionOk('0.5.0'), true);
   assert.equal(cfVersionOk('0.10.1'), true);
   assert.equal(cfVersionOk('1.0.0'), true);
   assert.equal(cfVersionOk('dev'), true);

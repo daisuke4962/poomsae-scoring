@@ -23,7 +23,7 @@ import {
   PROTOCOL_VERSION, DEFAULT_SETTINGS, PANEL_SIZES,
   droppedIndices, drawOrder, isValidSheet, methodFor, presentationOf, rankCategory, recorderTotal, scorePerformance, seatsFor,
   showPoints, slotsFor, videoOf, diffOf, itemSpreads, letterOf, meanOf, parseOfficial, spreadOf, summarize, compare,
-  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX, cfCategory, cfSig, cfWanted, parseStaffLink,
+  OFFICIAL_ACCURACY_MAX, OFFICIAL_PRESENTATION_MAX, cfCategory, cfSig, cfWanted, oldStaffLink, parseStaffLink,
   type Category, type CategoryInput, type CategoryView, type ClientMessage, type DisplayView, type ErrorCode, type HostView,
   type JoinAddress, type JudgeInfo, type JudgeStatus, type JudgeView, type PanelMethod, type PanelSize, type Performance,
   type PerformanceScore, type Phase, type RecorderDeductions, type ResultView, type Seat, type ServerMessage, type Settings,
@@ -889,12 +889,12 @@ wss.on('connection', (ws, req) => {
         const text = clean(msg.link, 400);
         if (!text) { courtFlow.unlink(); return true; }
         const link = parseStaffLink(text);
-        if (!link) return fail('cfLink');
-        courtFlow.link(link.base, link.key, link.court ?? (Math.floor(Number(msg.court)) || 0));
+        if (!link) return fail(oldStaffLink(text) ? 'cfOldLink' : 'cfLink');
+        courtFlow.link(link.base, link.invite);
         return true;
       }
       case 'cfWhere': {
-        courtFlow.where(Number(msg.court), clean(msg.dayId, 40));
+        courtFlow.where(clean(msg.dayId, 40));
         return true;
       }
       case 'cfImport': {

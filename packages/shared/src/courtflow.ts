@@ -24,11 +24,14 @@ export interface CfState {
   scores: Record<string, Record<string, CfScore>>;
 }
 
-/** Court Flow's answer to GET /api/staff/state. */
-export interface CfReply { app: string; file: string; state: CfState; now: number }
+/** Who Court Flow takes this device to be: a court's (from 0), or another post's. */
+export type CfRole = { kind: 'court'; court: number } | { kind: 'reception' | 'waiting' | 'awards' };
 
-/** The oldest Court Flow that takes the tie place with a score. */
-export const CF_MIN_VERSION = '0.4.0';
+/** Court Flow's answer to POST /api/staff/pair and GET /api/staff/state. */
+export interface CfReply { app: string; file: string; state: CfState; now: number; role?: CfRole }
+
+/** The oldest Court Flow that takes the tie place with a score and registers each device. */
+export const CF_MIN_VERSION = '0.5.0';
 
 /** Whether a Court Flow version is new enough. A build from source ('dev') is taken as new. */
 export function cfVersionOk(v: string): boolean {
@@ -40,18 +43,21 @@ export function cfVersionOk(v: string): boolean {
 }
 
 /**
- * The staff link Court Flow shows under its devices (http://192.168.1.10:8790/staff/?k=…&court=2): where
- * it is, its key, and the court (from 0) if the link is a court's. Null if it is not such a link.
+ * A staff link from Court Flow's "Devices and screens" (http://192.168.1.10:8790/staff/#<invitation>):
+ * where it is, and the invitation. Each invitation is for one device: the first to use it is registered,
+ * and Court Flow decides which court it is. Null if it is not such a link.
  */
-export function parseStaffLink(text: string): { base: string; key: string; court: number | null } | null {
+export function parseStaffLink(text: string): { base: string; invite: string } | null {
   let u: URL;
   try { u = new URL(text.trim()); } catch { return null; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-  const key = u.searchParams.get('k') ?? '';
-  if (!/^[\w-]{8,100}$/.test(key)) return null;
-  const n = Number(u.searchParams.get('court'));
-  return { base: u.origin, key, court: Number.isInteger(n) && n >= 1 && n <= 40 ? n - 1 : null };
+  if (!/^\/staff\/?$/.test(u.pathname)) return null;
+  const invite = u.hash.slice(1);
+  return /^[\w-]{32}$/.test(invite) ? { base: u.origin, invite } : null;
 }
+
+/** A staff link of the older kind (…/staff/?k=…), from a Court Flow too old for this app. */
+export const oldStaffLink = (text: string) => /\/staff\/?\?(.*&)?k=/.test(text.trim());
 
 /** Today's day if Court Flow has one with today's date, else its first. */
 export function cfToday(cf: CfState, today: string): string {

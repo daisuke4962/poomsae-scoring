@@ -291,7 +291,7 @@ const en = {
       'Practice (CSV) takes it home. Practice is kept apart from the tournament.',
     ] },
     { title: 'With Court Flow (HQ)', steps: [
-      'In Court Flow, open Devices and screens and copy the staff link under this court\'s QR code. Paste it in the Court Flow card here and press Connect. Both PCs must be on the venue\'s Wi-Fi (or the same PC).',
+      'In Court Flow (0.5.0 or later), open Devices and screens and press Add device on this court: each link is for one device, and the court\'s tablet keeps its own. Copy the new link under its QR code, paste it in the Court Flow card here and press Connect. Court Flow registers this PC and says which court it is. Both PCs must be on the venue\'s Wi-Fi (or the same PC).',
       'This court\'s poomsae categories ranked by score appear in Court Flow\'s order. Press Read in, choose the poomsae: the athletes and their order come from Court Flow.',
       'Score as usual. Each athlete\'s score goes to Court Flow once all their poomsae are scored; same-looking scores carry this app\'s place (tie-breaks, re-performance). A correction goes too.',
       'If Court Flow is out of reach, the scores wait and go when it answers. Court Flow takes scores only once HQ has locked the draw.',
@@ -321,19 +321,22 @@ const en = {
 
   // Court Flow
   cfCard: 'Court Flow (HQ)',
-  cfIntro: 'Read this court\'s poomsae categories from Court Flow, the HQ app, and send the scores back. In Court Flow, open "Devices and screens", copy the staff link under this court\'s QR code, and paste it here.',
+  cfIntro: 'Read this court\'s poomsae categories from Court Flow, the HQ app, and send the scores back. Each staff link is for one device, so give this PC its own: in Court Flow, open "Devices and screens", press "Add device" on this court, copy the new link under its QR code, and paste it here.',
   cfLinkLabel: 'Staff link',
   cfConnect: 'Connect',
   cfDisconnect: 'Disconnect',
   cfConfirmDisconnect: 'Disconnect from Court Flow? The categories read in stay here, but their scores are no longer sent.',
   cfCourt: 'Court',
   cfCourtN: 'Court {n}',
+  cfCourtFromCf: '(set by the link in Court Flow)',
   cfDay: 'Day',
   cfOk: 'Connected to Court Flow {v}',
   cfConnecting: 'Connecting…',
   cfUnreachable: 'No answer from Court Flow. Check that it is open and that this PC is on the same Wi-Fi.',
-  cfForbidden: 'Court Flow refused the key. Its key may have been made new: paste the new staff link.',
-  cfOld: 'This Court Flow ({v}) is too old to take the scores. Update it to 0.4.0 or later.',
+  cfForbidden: 'Court Flow no longer accepts this PC: its link may have been issued again or removed. Paste a new staff link.',
+  cfTaken: 'This link is already registered on another device (a tablet or phone). In Court Flow, press "Add device" on this court and paste the new link.',
+  cfNotCourt: 'This is not a court\'s staff link (waiting area, reception or awards). Paste a link from this court in Court Flow.',
+  cfOld: 'This Court Flow ({v}) is too old to take the scores. Update it to 0.5.0 or later.',
   cfFile: 'Its record: {file}',
   cfHqOnly: 'Court Flow takes results at HQ only (its setting), so scores cannot be sent from here. Change that setting in Court Flow, or have HQ type the scores in.',
   cfPending: 'Scores not yet in Court Flow: {n}',
@@ -342,6 +345,7 @@ const en = {
   cfRefused: 'Court Flow refused a score: {why}',
   cfWhyNotLocked: 'the draw is not locked at HQ yet',
   cfWhyEntry: 'the athlete is no longer in that category at HQ',
+  cfWhyWrongRole: 'HQ has moved this category to another court; enter its scores at HQ',
   cfList: 'Poomsae on this court',
   cfListNone: 'Court Flow has no poomsae category ranked by score on this court that day.',
   cfNotDrawn: 'not drawn yet',
@@ -356,6 +360,7 @@ const en = {
   cfChangedAfter: 'The athletes have changed in Court Flow since this category began (a withdrawal?). It cannot be read again now: carry on without calling anyone who withdrew.',
   cfAthletesFixed: 'The athletes and their order come from Court Flow ("Read again" takes them again).',
   errCfLink: 'That is not a Court Flow staff link. Copy it from "Devices and screens" in Court Flow.',
+  errCfOldLink: 'That staff link is from an older Court Flow. Update Court Flow to 0.5.0 or later and copy the new link from "Devices and screens".',
 
   // display
   scoringNow: 'Scoring… {n} / {total}',
@@ -646,7 +651,7 @@ const ja: Dict = {
       '「練習の記録（CSV）」で持ち帰れる。練習の記録は大会とは別に残る。',
     ] },
     { title: 'Court Flow（本部）とつなぐ', steps: [
-      'Court Flow の「端末と画面」で、このコートの QR コードの下にある係用のリンクをコピーし、ここの「Court Flow（本部）」に貼って「つなぐ」。2台のパソコンは会場の Wi-Fi に（同じパソコンでもよい）。',
+      'Court Flow（0.5.0 以降）の「端末と画面」で、このコートの「端末を追加」を押す。リンクは1つにつき1台で、コートのタブレットは自分のリンクのまま使う。増えた QR コードの下のリンクをコピーし、ここの「Court Flow（本部）」に貼って「つなぐ」。Court Flow がこのパソコンを登録し、どのコートかも決まる。2台のパソコンは会場の Wi-Fi に（同じパソコンでもよい）。',
       'このコートの、点数で順位を付けるプムセの階級が Court Flow の順に並ぶ。「読み込む」でプムセを選ぶ。選手と順番は Court Flow のものを使う。',
       'あとはいつもどおり採点する。選手のプムセがすべて終わると、その点数が Court Flow に届く。同じ点に見えるときは、このアプリの順位（同点の決め方・再演技）も一緒に届く。訂正も届く。',
       'Court Flow とつながらないあいだの点数は、つながったときに送る。Court Flow は本部が組み合わせを確定してから点数を受け取る。',
@@ -675,19 +680,22 @@ const ja: Dict = {
   confirmNew: '新しい大会を始めますか？ 今の大会は記録ファイルに残ります。審判は新しい QR コードを読み取ります。',
 
   cfCard: 'Court Flow（本部）',
-  cfIntro: '本部の Court Flow から、このコートのプムセの階級を読み込み、点数を返します。Court Flow の「端末と画面」で、このコートの QR コードの下にある係用のリンクをコピーして、ここに貼ります。',
+  cfIntro: '本部の Court Flow から、このコートのプムセの階級を読み込み、点数を返します。係用のリンクは1つにつき1台なので、このパソコン用に1つ用意します。Court Flow の「端末と画面」で、このコートの「端末を追加」を押し、増えた QR コードの下のリンクをコピーして、ここに貼ります。',
   cfLinkLabel: '係用のリンク',
   cfConnect: 'つなぐ',
   cfDisconnect: '切る',
   cfConfirmDisconnect: 'Court Flow とのつながりを切りますか？ 読み込んだ階級は残りますが、点数は送られなくなります。',
   cfCourt: 'コート',
   cfCourtN: 'コート{n}',
+  cfCourtFromCf: '（Court Flow のリンクで決まります）',
   cfDay: '日',
   cfOk: 'Court Flow {v} とつながっています',
   cfConnecting: 'つないでいます…',
   cfUnreachable: 'Court Flow から返事がありません。Court Flow が開いているか、このパソコンが同じ Wi-Fi につながっているかを確かめてください。',
-  cfForbidden: 'Court Flow が鍵を受け付けません。鍵が作り直されたかもしれません。新しい係用のリンクを貼ってください。',
-  cfOld: 'この Court Flow（{v}）は古いため、点数を受け取れません。0.4.0 以降にしてください。',
+  cfForbidden: 'Court Flow がこのパソコンを受け付けません。リンクが再発行されたか、削除されたかもしれません。新しい係用のリンクを貼ってください。',
+  cfTaken: 'このリンクは、ほかの端末（タブレットやスマホ）で登録済みです。Court Flow の「端末と画面」で、このコートの「端末を追加」を押し、新しいリンクを貼ってください。',
+  cfNotCourt: 'コートの係用のリンクではありません（待機所・受付・表彰など）。Court Flow で、このコートのリンクを貼ってください。',
+  cfOld: 'この Court Flow（{v}）は古いため、点数を受け取れません。0.5.0 以降にしてください。',
   cfFile: 'Court Flow の記録：{file}',
   cfHqOnly: 'Court Flow の設定で、結果の入力が本部だけになっています。ここから点数を送れないので、Court Flow の設定を変えるか、本部で点数を入れてください。',
   cfPending: 'Court Flow にまだ送っていない点数：{n}件',
@@ -696,6 +704,7 @@ const ja: Dict = {
   cfRefused: 'Court Flow が点数を受け付けません：{why}',
   cfWhyNotLocked: '本部でまだ組み合わせが確定していません',
   cfWhyEntry: '本部でその選手がこの階級にいません',
+  cfWhyWrongRole: '本部でこの階級が別のコートに移りました。点数は本部で入れてください',
   cfList: 'このコートのプムセ',
   cfListNone: 'その日このコートには、点数で順位を付けるプムセの階級がありません。',
   cfNotDrawn: '組み合わせ前',
@@ -710,6 +719,7 @@ const ja: Dict = {
   cfChangedAfter: 'この階級を始めたあとに、Court Flow で選手が変わりました（棄権など）。始めたあとは読み込み直せないので、棄権した選手は呼ばずに進めてください。',
   cfAthletesFixed: '選手と順番は Court Flow のものです（「読み込み直す」で取り直せます）。',
   errCfLink: 'Court Flow の係用のリンクではありません。Court Flow の「端末と画面」からコピーしてください。',
+  errCfOldLink: '古い Court Flow の係用のリンクです。Court Flow を 0.5.0 以降にして、「端末と画面」から新しいリンクをコピーしてください。',
 
   scoringNow: '採点中… {n} / {total}',
   waitingNext: '次の選手を待っています',
@@ -745,7 +755,7 @@ export function fmt(s: string, vars: Record<string, string | number> = {}): stri
 export function errorText(t: Dict, code: ErrorCode): string {
   const map: Record<ErrorCode, string> = {
     protocol: t.errProtocol, session: t.errSession, localOnly: t.errLocalOnly, name: t.errName,
-    badSheet: t.errBadSheet, notOpen: t.errNotOpen, alreadySent: t.errAlreadySent, badOfficial: t.errBadOfficial, cfLink: t.errCfLink,
+    badSheet: t.errBadSheet, notOpen: t.errNotOpen, alreadySent: t.errAlreadySent, badOfficial: t.errBadOfficial, cfLink: t.errCfLink, cfOldLink: t.errCfOldLink,
   };
   return map[code];
 }

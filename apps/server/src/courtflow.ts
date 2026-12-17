@@ -158,29 +158,35 @@ export class CourtFlowLink {
     return Math.floor(this.clock.cf + (Date.now() - this.clock.at) / 1000) % 86400;
   }
 
+  // The count shown is set once, when the round ends: a host view built in the middle of a round would
+  // otherwise show a count that the round's end sees no change from, so it would never be pushed again.
   private async send() {
     const todo = this.todo();
-    this.pending = todo.length;
-    if (!todo.length) { this.refused = null; return; }
-    if (this.cf!.settings.resultEntry === 'hq') return;
-    for (const s of todo) {
-      const action = { t: 'score', categoryId: s.catId, entryId: s.entryId, score: s.score, at: this.cfNow(), ...(s.tb !== undefined ? { tb: s.tb } : {}) };
-      const got = await this.call('/api/staff/act', { action });
-      if (!got) { this.status = 'unreachable'; return; }
-      const j = got.json as (CfReply & { error?: string; refusal?: { code: string; detail?: string[] }; reply?: CfReply }) | null;
-      if (got.status !== 200) {
-        // notLocked: the draw is not locked at HQ yet; hqOnly: results are HQ's; entry: the athlete moved;
-        // wrongRole: the category is no longer on this court at HQ.
-        this.refused = j?.refusal?.detail?.[0] ?? j?.error ?? String(got.status);
-        if (got.status === 403 && j?.error === 'forbidden') this.status = 'forbidden';
-        if (j?.reply?.state) this.take(j.reply);
-        return;
+    let left = todo.length;
+    try {
+      if (!todo.length) { this.refused = null; return; }
+      if (this.cf!.settings.resultEntry === 'hq') return;
+      for (const s of todo) {
+        const action = { t: 'score', categoryId: s.catId, entryId: s.entryId, score: s.score, at: this.cfNow(), ...(s.tb !== undefined ? { tb: s.tb } : {}) };
+        const got = await this.call('/api/staff/act', { action });
+        if (!got) { this.status = 'unreachable'; return; }
+        const j = got.json as (CfReply & { error?: string; refusal?: { code: string; detail?: string[] }; reply?: CfReply }) | null;
+        if (got.status !== 200) {
+          // notLocked: the draw is not locked at HQ yet; hqOnly: results are HQ's; entry: the athlete moved;
+          // wrongRole: the category is no longer on this court at HQ.
+          this.refused = j?.refusal?.detail?.[0] ?? j?.error ?? String(got.status);
+          if (got.status === 403 && j?.error === 'forbidden') this.status = 'forbidden';
+          if (j?.reply?.state) this.take(j.reply);
+          return;
+        }
+        if (j?.state) this.take(j);
+        left--;
+        console.log(`  Court Flow: ${s.entryId} ${s.score}${s.tb !== undefined ? ` (tie place ${s.tb})` : ''}`);
       }
-      if (j?.state) this.take(j);
-      this.pending--;
-      console.log(`  Court Flow: ${s.entryId} ${s.score}${s.tb !== undefined ? ` (tie place ${s.tb})` : ''}`);
+      this.refused = null;
+    } finally {
+      this.pending = left;
     }
-    this.refused = null;
   }
 
   /** The day used: the one chosen, else today's, else Court Flow's first. */
